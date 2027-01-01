@@ -8,6 +8,8 @@
 
 ## Как выглядит приложение
 
+![Prism Desktop на Linux](docs/screenshots/linux-showcase.png)
+
 ### Главная страница и рекомендации
 ![Главная страница Prism Desktop](docs/screenshots/home.png)
 
