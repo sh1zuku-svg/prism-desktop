@@ -1,5 +1,37 @@
 # Changelog
 
+## v1.3.0 — Full RU/UK/EN Multilingual UI & Playback Smoothness Fix
+
+### English
+- **Playback Smoothness & Stutter Fix (`libmpv` + HUD + TorrServer):**
+  - Eliminated per-frame and per-tick `NativeLibrary.GetExport` + delegate marshaling overhead in `MpvNative` using cached unmanaged function pointers (`delegate* unmanaged[Cdecl]`) and allocation-free `mpv_get_property` double/flag reads.
+  - Replaced coarse locking with `ReaderWriterLockSlim` so background telemetry reads never stall UI commands (`Pause`, `Seek`, `Volume`), and coalesced Linux OpenGL render requests (`MpvOpenGlHost`).
+  - Upgraded `libmpv` streaming & cache tuning (`demuxer-max-bytes=256M`, `demuxer-max-back-bytes=64M`, `demuxer-readahead-secs=45`, `cache-secs=60`, `framedrop=vo`, and automatic HTTP stream reconnects).
+  - Cached SVG `StreamGeometry` icons and skipped updating hidden HUD controls / background TorrServer JSON polling while video plays smoothly, eliminating transparent DWM/Skia overlay repaints.
+- **Full Multilingual Support (`RU` / `UK` / `EN`) on Windows & Linux:**
+  - Centralized [`L10n`](src/Prism.Core/I18n/L10n.cs) provider with live UI language switching across menus, catalog, details, torrents, downloads, tray, player HUD, modals, and settings.
+- **Updated English `README.md`:** Clean overview, features, tech stack, and setup guide.
+
+### Українська
+- **Усунення фризів та підвисань під час перегляду (`libmpv` + HUD + TorrServer):**
+  - Прибрано постійний виклик `NativeLibrary.GetExport` та алокації делегатів у `MpvNative` через кешовані нативні вказівники й пряме читання `mpv_get_property`.
+  - Впроваджено `ReaderWriterLockSlim` і коалесценцію кадрів `MpvOpenGlHost`, щоб опитування стану не блокували керування плеєром.
+  - Посилено буферизацію (`demuxer-max-bytes=256M`, `64M` назад, 45 с уперед, `framedrop=vo` і авто-перепідключення HTTP-потоку).
+  - Вимкнено зайві перемальовування прихованого HUD поверх відео та фонові HTTP-запити до TorrServer під час стабільного відтворення.
+- **Повна мультимовність (`RU` / `UK` / `EN`) для Windows та Linux:**
+  - Миттєве перемикання мови всього інтерфейсу в налаштуваннях без перезапуску.
+- **Оновлений англомовний `README.md`.**
+
+### Русский
+- **Исправление периодических пролагов при просмотре (`libmpv` + HUD + TorrServer):**
+  - Убраны постоянные вызовы `NativeLibrary.GetExport` и аллокации делегатов в `MpvNative` — заменены на кешированные нативные указатели функций и прямое числовое чтение `mpv_get_property`.
+  - Заменена блокировка на `ReaderWriterLockSlim` + добавлена коалесценция кадров в `MpvOpenGlHost` на Linux.
+  - Увеличена буферизация потока (`demuxer-max-bytes=256M`, `64M` назад, `45с` вперёд, `cache-secs=60`, `framedrop=vo` и автопереподключение `stream-lavf-o`).
+  - Кешированы SVG-иконки HUD, отключены лишние перерисовки скрытого прозрачного HUD поверх видео (DWM на Windows и Skia на Linux) и фоновые опросы TorrServer во время воспроизведения.
+- **Полная мультиязычность (`RU` / `UK` / `EN`) на Windows и Linux:**
+  - Живое переключение языка всего интерфейса, трея, каталога, плеера и настроек без перезапуска.
+- **Обновлённый `README.md` на английском языке.**
+
 ## v1.2.0 — First Linux Release (.deb / .AppImage / .tar.gz), OpenGL Player & Video Tuning
 
 ### English
