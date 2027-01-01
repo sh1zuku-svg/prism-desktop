@@ -691,5 +691,14 @@ public sealed class PrismDatabase : IDisposable
         UpdatedAt = r.GetInt64(23)
     };
 
-    public void Dispose() => _writeLock.Dispose();
+    public void Dispose()
+    {
+        try
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            SqliteConnection.ClearPool(conn);
+        }
+        catch { /* ignore */ }
+        _writeLock.Dispose();
+    }
 }

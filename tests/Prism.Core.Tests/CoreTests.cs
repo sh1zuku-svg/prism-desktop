@@ -97,34 +97,41 @@ public class CoreTests
         var tempDb = Path.Combine(Path.GetTempPath(), $"prism_test_{Guid.NewGuid():N}.db");
         try
         {
-            using var db = new PrismDatabase(tempDb);
-            await db.UpsertBookmarkAsync(new BookmarkEntry
+            using (var db = new PrismDatabase(tempDb))
             {
-                CardId = 435,
-                BookmarkType = BookmarkTypes.Favorite,
-                MediaType = MediaType.Movie,
-                Title = "Зелёная миля"
-            });
-            var bm = await db.GetBookmarksAsync(BookmarkTypes.Favorite);
-            Assert.Single(bm);
-            Assert.Equal("Зелёная миля", bm[0].Title);
+                await db.UpsertBookmarkAsync(new BookmarkEntry
+                {
+                    CardId = 435,
+                    BookmarkType = BookmarkTypes.Favorite,
+                    MediaType = MediaType.Movie,
+                    Title = "Зелёная миля"
+                });
+                var bm = await db.GetBookmarksAsync(BookmarkTypes.Favorite);
+                Assert.Single(bm);
+                Assert.Equal("Зелёная миля", bm[0].Title);
 
-            var id = await db.InsertDownloadAsync(new DownloadEntity
-            {
-                Title = "Film.mkv",
-                Url = "http://127.0.0.1:8090/stream/Film.mkv?link=abc&index=1&play",
-                CardId = 435,
-                Status = DownloadStatus.Queued
-            });
-            await db.UpdateDownloadProgressAsync(id, 500, 1000, 250);
-            var loaded = await db.GetDownloadByIdAsync(id);
-            Assert.NotNull(loaded);
-            Assert.Equal(500L, loaded!.BytesDownloaded);
-            Assert.Equal(1000L, loaded.TotalBytes);
+                var id = await db.InsertDownloadAsync(new DownloadEntity
+                {
+                    Title = "Film.mkv",
+                    Url = "http://127.0.0.1:8090/stream/Film.mkv?link=abc&index=1&play",
+                    CardId = 435,
+                    Status = DownloadStatus.Queued
+                });
+                await db.UpdateDownloadProgressAsync(id, 500, 1000, 250);
+                var loaded = await db.GetDownloadByIdAsync(id);
+                Assert.NotNull(loaded);
+                Assert.Equal(500L, loaded!.BytesDownloaded);
+                Assert.Equal(1000L, loaded.TotalBytes);
+            }
         }
         finally
         {
-            if (File.Exists(tempDb)) File.Delete(tempDb);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                var p = tempDb + suffix;
+                try { if (File.Exists(p)) File.Delete(p); } catch { /* Windows temp cleanup best effort */ }
+            }
         }
     }
 
