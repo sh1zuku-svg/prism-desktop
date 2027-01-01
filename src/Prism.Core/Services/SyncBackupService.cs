@@ -54,8 +54,10 @@ public sealed class SyncBackupService
 
     public async Task<(int Bookmarks, int Timelines, int Plugins)> ImportJsonAsync(string json, bool importSettings = false)
     {
-        var backup = JsonSerializer.Deserialize<PrismSyncBackup>(json, JsonOpts)
+        var root = System.Text.Json.Nodes.JsonNode.Parse(json) as System.Text.Json.Nodes.JsonObject
                      ?? throw new InvalidDataException("Некорректный формат резервной копии Prism.");
+
+        var backup = JsonSerializer.Deserialize<PrismSyncBackup>(json, JsonOpts) ?? new PrismSyncBackup();
 
         var bCount = 0;
         foreach (var b in backup.Bookmarks)
@@ -76,12 +78,27 @@ public sealed class SyncBackupService
         }
 
         var pCount = 0;
-        foreach (var p in backup.Plugins)
+        var pluginNodes = (root["pluginEntries"] ?? root["Plugins"] ?? root["plugins"]) as System.Text.Json.Nodes.JsonArray;
+        if (pluginNodes is not null)
         {
-            if (!string.IsNullOrWhiteSpace(p.Url))
+            foreach (var node in pluginNodes)
             {
-                await _db.UpsertPluginAsync(p);
-                pCount++;
+                if (node is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var urlStr) && !string.IsNullOrWhiteSpace(urlStr))
+                {
+                    await _db.UpsertPluginAsync(new InstalledPlugin(urlStr.Trim(), urlStr.Split('/').LastOrDefault() ?? urlStr, true));
+                    pCount++;
+                }
+                else if (node is System.Text.Json.Nodes.JsonObject obj)
+                {
+                    var url = (obj["Url"] ?? obj["url"])?.GetValue<string>()?.Trim();
+                    if (!string.IsNullOrWhiteSpace(url))
+                    {
+                        var name = (obj["Name"] ?? obj["name"])?.GetValue<string>() ?? url.Split('/').LastOrDefault() ?? url;
+                        var enabled = (obj["Enabled"] ?? obj["enabled"])?.GetValue<bool>() ?? true;
+                        await _db.UpsertPluginAsync(new InstalledPlugin(url, name, enabled));
+                        pCount++;
+                    }
+                }
             }
         }
 

@@ -398,6 +398,21 @@ public sealed class MainWindow : AppWindow
                 OpenPlayer(req.Url, req.Title, q);
                 ShowToast(Prism.Core.I18n.L10n.T($"Принято с телефона: {req.Title}", $"Отримано з телефону: {req.Title}", $"Received from phone: {req.Title}"));
             });
+        _lanCast.StatusProvider = () => _activePlayer?.GetRemoteStatus()
+            ?? new LanRemoteStatusDto(false, false, true, "", 0, 0, 100);
+        _lanCast.RemoteRequested += (action, val) =>
+            Dispatcher.UIThread.Post(() => _activePlayer?.ExecuteRemoteCommand(action, val));
+        _lanCast.SyncExportProvider = () => _c.SyncBackup.ExportJsonAsync(includeSettings: false);
+        _lanCast.SyncImportHandler = async raw =>
+        {
+            var res = await _c.SyncBackup.ImportJsonAsync(raw, importSettings: false);
+            Dispatcher.UIThread.Post(() =>
+                ShowToast(Prism.Core.I18n.L10n.T(
+                    $"Wi-Fi синхронизация: +{res.Bookmarks} закл., +{res.Timelines} прогр.",
+                    $"Wi-Fi синхронізація: +{res.Bookmarks} закл., +{res.Timelines} прогр.",
+                    $"Wi-Fi sync: +{res.Bookmarks} bookmarks, +{res.Timelines} timelines")));
+            return res;
+        };
         if (_c.SettingsRepo.CurrentSettings.LanReceiverEnabled)
         {
             _lanCast.Start(_c.SettingsRepo.CurrentSettings.LanReceiverPort);

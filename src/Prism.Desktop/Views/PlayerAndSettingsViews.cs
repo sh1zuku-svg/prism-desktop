@@ -740,6 +740,61 @@ public sealed class PlayerView : UserControl, IDisposable
         }
     }
 
+    public LanRemoteStatusDto GetRemoteStatus()
+    {
+        var displayTitle = !string.IsNullOrWhiteSpace(_queue.MediaTitle) ? _queue.MediaTitle! : _activeTitle;
+        return new LanRemoteStatusDto(
+            Active: !_disposed,
+            Playing: !_lastPaused,
+            Paused: _lastPaused,
+            Title: displayTitle,
+            PositionMs: (long)(_lastPos * 1000.0),
+            DurationMs: (long)(_lastDur * 1000.0),
+            Volume: _volume);
+    }
+
+    public void ExecuteRemoteCommand(string action, long value)
+    {
+        if (_disposed) return;
+        _hud?.WakeHud();
+        switch (action.Trim().ToLowerInvariant())
+        {
+            case "toggle":
+                _mpv.TogglePause();
+                break;
+            case "play":
+                _mpv.SetPaused(false);
+                break;
+            case "pause":
+                _mpv.SetPaused(true);
+                break;
+            case "seek":
+                SeekWithCooldown(value / 1000.0, relative: true);
+                break;
+            case "seek_abs":
+                SeekWithCooldown(Math.Max(0, value) / 1000.0, relative: false);
+                break;
+            case "volume":
+                _volume = Math.Clamp((int)value, 0, 100);
+                _mpv.SetVolume(_volume);
+                _hud?.SetVolumeVisual(_volume, _isMuted);
+                _hud?.ShowFeedback(L10n.T($"Громкость {_volume}%", $"Гучність {_volume}%", $"Volume {_volume}%"));
+                break;
+            case "next":
+                SwitchToEpisode(_queue.CurrentIndex + 1);
+                break;
+            case "prev":
+                SwitchToEpisode(_queue.CurrentIndex - 1);
+                break;
+            case "fullscreen":
+                ToggleFullscreen();
+                break;
+            case "stop":
+                _onClose();
+                break;
+        }
+    }
+
     private void ToggleFullscreen()
     {
         if (_isPip)
