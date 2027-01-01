@@ -20,3 +20,6 @@ installer-out/
 libmpv-*.dll
 mpv-*.dll
 TorrServer*.exe
+
+## Local runtime data
+/PrismDesktop/
