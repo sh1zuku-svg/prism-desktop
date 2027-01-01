@@ -17,8 +17,6 @@ namespace Prism.Desktop.Views;
 
 public sealed class PlayerView : UserControl, IDisposable
 {
-    private static readonly string[] AspectLabels = { "Вписать", "Обрезать", "Растянуть", "16:9" };
-
     private readonly PrismContainer _container;
     private readonly WindowsSmtcService _smtc;
     private readonly DiscordRpcService _discordRpc;
@@ -28,43 +26,15 @@ public sealed class PlayerView : UserControl, IDisposable
     private readonly MpvEngine _mpv = new();
     private readonly MpvVideoHost _videoHost = new();
     private readonly DispatcherTimer _tickTimer;
-    private readonly DispatcherTimer _hideControlsTimer;
-    private readonly DispatcherTimer _singleClickTimer;
+    private readonly DispatcherTimer _countdownTimer;
+
+    private PlayerHudWindow? _hud;
+    private Window? _ownerWindow;
 
     private PlaybackQueueContext _queue;
     private string _activeUrl;
     private string _activeTitle;
 
-    private readonly Border _topBar;
-    private readonly Border _bottomDock;
-    private readonly TextBlock _titleTxt = new() { FontWeight = FontWeight.SemiBold, FontSize = 14, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBlock _epBadgeTxt = new() { FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#F5B841")) };
-    private readonly Border _epBadge = new() { IsVisible = false, Background = new SolidColorBrush(Color.Parse("#26F5B841")), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 2), VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _telemetryTxt = new() { Foreground = new SolidColorBrush(Color.Parse("#94A3B8")), FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _posTxt = new() { Text = "00:00", Foreground = new SolidColorBrush(Color.Parse("#E2E8F0")), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, MinWidth = 44 };
-    private readonly TextBlock _durTxt = new() { Text = "00:00", Foreground = new SolidColorBrush(Color.Parse("#94A3B8")), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, MinWidth = 44, TextAlignment = TextAlignment.Right };
-    private readonly TextBlock _volPctTxt = new() { Text = "100%", Foreground = new SolidColorBrush(Color.Parse("#CBD5E1")), FontSize = 11, Width = 34, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _statusBadgeTxt = new() { Text = "Загрузка потока...", FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#FBBF24")), IsVisible = true, VerticalAlignment = VerticalAlignment.Center };
-
-    private readonly Slider _seekSlider = new() { Minimum = 0, Maximum = 100 };
-    private readonly Slider _volumeSlider = new() { Minimum = 0, Maximum = 100, Value = 100, Width = 96 };
-    private readonly Button _playPauseBtn = new()
-    {
-        Content = "⏸",
-        Width = 44,
-        Height = 44,
-        CornerRadius = new CornerRadius(22),
-        Padding = new Thickness(0),
-        HorizontalContentAlignment = HorizontalAlignment.Center,
-        VerticalContentAlignment = VerticalAlignment.Center,
-        Focusable = false,
-        Classes = { "accent" },
-        FontSize = 16
-    };
-    private readonly Button _muteBtn = new() { Content = "🔊", Focusable = false, Padding = new Thickness(8, 6), Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
-    private readonly Button _nextBtn = new() { Content = "⏭", IsVisible = false, Focusable = false, Width = 34, Height = 34, Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
-    private readonly Button _prevBtn = new() { Content = "⏮", IsVisible = false, Focusable = false, Width = 34, Height = 34, Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
-    private readonly Button _fsBtn = new() { Content = "⛶", Focusable = false, Width = 34, Height = 34, Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
     private readonly Border _missingMpvBanner = new() { IsVisible = false };
 
     private readonly Action _smtcPlayHandler;
@@ -72,15 +42,15 @@ public sealed class PlayerView : UserControl, IDisposable
     private readonly Action _smtcNextHandler;
     private readonly Action _smtcPrevHandler;
 
-    private bool _isDraggingSeek;
-    private bool _updatingSliderFromTick;
     private long _seekCooldownUntilMs;
     private bool _isFullscreen;
     private bool _isMuted;
+    private int _volume = 100;
     private int _aspectMode;
     private float _boostDb;
     private double _speed = 1.0;
     private bool _autoAdvanced;
+    private int? _nextCountdownSec;
     private int _tickCount;
     private bool _tickBusy;
     private bool _disposed;
@@ -104,213 +74,22 @@ public sealed class PlayerView : UserControl, IDisposable
         _onClose = onClose;
         _onToggleFullscreen = onToggleFullscreen;
 
-        DragDrop.SetAllowDrop(this, true);
-        AddHandler(DragDrop.DropEvent, OnFileDrop);
-
         Focusable = true;
         KeyDown += OnPlayerKeyDown;
-        PointerMoved += (_, _) => WakeControls();
-        AttachedToVisualTree += (_, _) => Focus();
 
-        _seekSlider.Classes.Add("player-seek");
-        _epBadge.Child = _epBadgeTxt;
-        ToolTip.SetTip(_fsBtn, "Полный экран (F)");
-
-        var rewindStep = Math.Max(5, _container.SettingsRepo.CurrentSettings.RewindSeconds);
-
-        // ---- Top Minimal WMP Header ----
-        var backBtn = new Button
-        {
-            Content = "←  Назад",
-            Focusable = false,
-            Padding = new Thickness(12, 6),
-            Background = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(8)
-        };
-        backBtn.Click += (_, _) => _onClose();
-
-        var topRightInfo = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 12,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { _statusBadgeTxt, _telemetryTxt }
-        };
-        var topLeftInfo = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 10,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { backBtn, _epBadge, _titleTxt }
-        };
-        var topGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        Grid.SetColumn(topLeftInfo, 0);
-        Grid.SetColumn(topRightInfo, 1);
-        topGrid.Children.Add(topLeftInfo);
-        topGrid.Children.Add(topRightInfo);
-
-        _topBar = new Border
-        {
-            Background = new SolidColorBrush(Color.Parse("#0E1017")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#1FFFFFFF")),
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(14, 7),
-            Child = topGrid
-        };
-
-        // ---- Left Transport Zone: Flyouts (Tracks, Speed/Boost/Aspect, Download, External) ----
-        var tracksBtn = new Button
-        {
-            Content = "💬 Дорожки",
-            Focusable = false,
-            Padding = new Thickness(10, 6),
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(8)
-        };
-        ToolTip.SetTip(tracksBtn, "Аудиодорожки и субтитры");
-        tracksBtn.Click += (_, _) => OpenTracksFlyout(tracksBtn);
-
-        var effectsBtn = new Button
-        {
-            Content = "🎛 Эффекты",
-            Focusable = false,
-            Padding = new Thickness(10, 6),
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(8)
-        };
-        ToolTip.SetTip(effectsBtn, "Скорость, усиление звука и формат кадра");
-        effectsBtn.Click += (_, _) => OpenEffectsFlyout(effectsBtn);
-
-        var dlBtn = new Button
-        {
-            Content = "⬇",
-            Focusable = false,
-            Width = 34,
-            Height = 34,
-            Padding = new Thickness(0),
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(8)
-        };
-        ToolTip.SetTip(dlBtn, "Скачать в менеджер загрузок");
-        dlBtn.Click += async (_, _) =>
-        {
-            var cur = CurrentItem();
-            await _container.DownloadManager.EnqueueAsync(new DownloadRequest(
-                cur.StreamUrl,
-                cur.Title,
-                SourceType: string.IsNullOrWhiteSpace(_queue.TorrHash) ? "ONLINE" : "TORRENT",
-                CardId: _queue.CardId,
-                MediaType: _queue.MediaType,
-                Season: cur.Season,
-                Episode: cur.Episode,
-                PosterPath: _queue.PosterPath,
-                TorrHash: _queue.TorrHash,
-                TorrFileId: cur.FileIndex));
-            await UiFactory.ShowMessageAsync(TopLevel.GetTopLevel(this), "Загрузки", $"Добавлено: {cur.Title}");
-        };
-
-        var extBtn = new Button
-        {
-            Content = "↗",
-            Focusable = false,
-            Width = 34,
-            Height = 34,
-            Padding = new Thickness(0),
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(8)
-        };
-        ToolTip.SetTip(extBtn, "Открыть во внешнем плеере");
-        extBtn.Click += (_, _) => OpenExternal();
-
-        // ---- Center Transport Zone (Windows 11 Media Player Hero Cluster) ----
-        var rwBtn = new Button
-        {
-            Content = $"↺{rewindStep}",
-            Focusable = false,
-            Padding = new Thickness(8, 6),
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(8),
-            FontSize = 12
-        };
-        rwBtn.Click += (_, _) => SeekWithCooldown(-rewindStep, relative: true);
-
-        var ffBtn = new Button
-        {
-            Content = $"{rewindStep}↻",
-            Focusable = false,
-            Padding = new Thickness(8, 6),
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(8),
-            FontSize = 12
-        };
-        ffBtn.Click += (_, _) => SeekWithCooldown(rewindStep, relative: true);
-
-        var skipBtn = new Button
-        {
-            Content = "+85с",
-            Focusable = false,
-            Padding = new Thickness(9, 5),
-            Background = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255)),
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(14),
-            FontSize = 11
-        };
-        ToolTip.SetTip(skipBtn, "Пропустить заставку (+85с)");
-        skipBtn.Click += (_, _) => SeekWithCooldown(85, relative: true);
-
-        _playPauseBtn.Click += (_, _) => _mpv.TogglePause();
-        _prevBtn.Click += (_, _) => SwitchToEpisode(_queue.CurrentIndex - 1);
-        _nextBtn.Click += (_, _) => SwitchToEpisode(_queue.CurrentIndex + 1);
-        _fsBtn.Click += (_, _) => ToggleFullscreen();
-
-        _muteBtn.Click += (_, _) =>
-        {
-            _isMuted = !_isMuted;
-            _mpv.SetMute(_isMuted);
-            _muteBtn.Content = _isMuted ? "🔇" : "🔊";
-        };
-        _volumeSlider.ValueChanged += (_, e) =>
-        {
-            var vol = (int)e.NewValue;
-            _mpv.SetVolume(vol);
-            _volPctTxt.Text = $"{vol}%";
-        };
-
-        // Seek slider interaction: supports both dragging and track-clicking reliably without snap-back
-        _seekSlider.AddHandler(PointerPressedEvent, (_, _) => _isDraggingSeek = true, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        _seekSlider.AddHandler(PointerReleasedEvent, (_, _) =>
-        {
-            _isDraggingSeek = false;
-            SeekWithCooldown(_seekSlider.Value, relative: false);
-        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        _seekSlider.ValueChanged += (_, e) =>
-        {
-            if (_updatingSliderFromTick) return;
-            _posTxt.Text = Fmt(e.NewValue);
-            if (!_isDraggingSeek)
-                SeekWithCooldown(e.NewValue, relative: false);
-        };
-
-        // Missing libmpv-2.dll helper banner
+        // Missing libmpv-2.dll helper banner (with instant External Player launch)
         var openExtFallbackBtn = new Button { Content = "Открыть во внешнем плеере", Classes = { "accent" } };
-        openExtFallbackBtn.Click += (_, _) => OpenExternal();
+        openExtFallbackBtn.Click += (_, _) => LaunchExternal(null);
         var openBinBtn = new Button { Content = "Открыть папку модуля" };
         openBinBtn.Click += (_, _) =>
         {
             Directory.CreateDirectory(MpvLibraryLocator.LocalBinDir);
             UiFactory.OpenInExplorer(MpvLibraryLocator.LocalBinDir);
         };
-        _missingMpvBanner.Background = new SolidColorBrush(Color.Parse("#EE161922"));
+        _missingMpvBanner.Background = new SolidColorBrush(Color.Parse("#EE141720"));
         _missingMpvBanner.BorderBrush = new SolidColorBrush(Color.Parse("#33FFFFFF"));
         _missingMpvBanner.BorderThickness = new Thickness(1);
-        _missingMpvBanner.CornerRadius = new CornerRadius(12);
+        _missingMpvBanner.CornerRadius = new CornerRadius(14);
         _missingMpvBanner.Padding = new Thickness(24);
         _missingMpvBanner.HorizontalAlignment = HorizontalAlignment.Center;
         _missingMpvBanner.VerticalAlignment = VerticalAlignment.Center;
@@ -323,7 +102,7 @@ public sealed class PlayerView : UserControl, IDisposable
                 new TextBlock { Text = "Не найден встроенный модуль libmpv-2.dll", FontSize = 18, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White },
                 new TextBlock
                 {
-                    Text = $"Поместите libmpv-2.dll рядом с PrismDesktop.exe или в {MpvLibraryLocator.LocalBinDir}, либо используйте внешний плеер (VLC / PotPlayer / MPC-HC).",
+                    Text = $"Поместите libmpv-2.dll рядом с PrismDesktop.exe или в {MpvLibraryLocator.LocalBinDir}, либо выберите внешний плеер.",
                     TextWrapping = TextWrapping.Wrap,
                     Foreground = Brushes.LightGray
                 },
@@ -331,99 +110,11 @@ public sealed class PlayerView : UserControl, IDisposable
             }
         };
 
-        // ---- Windows 11 Media Player Bottom Dock ----
-        var seekRow = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto")
-        };
-        Grid.SetColumn(_posTxt, 0);
-        Grid.SetColumn(_seekSlider, 1);
-        Grid.SetColumn(_durTxt, 2);
-        _seekSlider.Margin = new Thickness(12, 0);
-        seekRow.Children.Add(_posTxt);
-        seekRow.Children.Add(_seekSlider);
-        seekRow.Children.Add(_durTxt);
-
-        var leftZone = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 4,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { tracksBtn, effectsBtn, dlBtn, extBtn }
-        };
-        var centerZone = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 10,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Children = { _prevBtn, rwBtn, _playPauseBtn, ffBtn, _nextBtn, skipBtn }
-        };
-        var rightZone = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Children = { _muteBtn, _volumeSlider, _volPctTxt, _fsBtn }
-        };
-
-        var transportGrid = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto,*")
-        };
-        Grid.SetColumn(leftZone, 0);
-        Grid.SetColumn(centerZone, 1);
-        Grid.SetColumn(rightZone, 2);
-        transportGrid.Children.Add(leftZone);
-        transportGrid.Children.Add(centerZone);
-        transportGrid.Children.Add(rightZone);
-
-        _bottomDock = new Border
-        {
-            Margin = new Thickness(14, 6, 14, 12),
-            Padding = new Thickness(18, 10, 18, 12),
-            CornerRadius = new CornerRadius(14),
-            Background = new SolidColorBrush(Color.Parse("#181B24")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#2BFFFFFF")),
-            BorderThickness = new Thickness(1),
-            Child = new StackPanel
-            {
-                Spacing = 6,
-                Children = { seekRow, transportGrid }
-            }
-        };
-
-        // ---- Pure Black Video Stage (Avalonia receives 100% of clicks/double-clicks/wheel/drop!) ----
-        var videoStage = new Grid
+        Content = new Grid
         {
             Background = Brushes.Black,
             Children = { _videoHost, _missingMpvBanner }
         };
-
-        _singleClickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
-        _singleClickTimer.Tick += (_, _) =>
-        {
-            _singleClickTimer.Stop();
-            _mpv.TogglePause();
-        };
-        videoStage.PointerPressed += (_, e) =>
-        {
-            Focus();
-            WakeControls();
-            if (!e.GetCurrentPoint(videoStage).Properties.IsLeftButtonPressed) return;
-            if (e.ClickCount >= 2)
-            {
-                _singleClickTimer.Stop();
-                ToggleFullscreen();
-            }
-            else
-            {
-                _singleClickTimer.Stop();
-                _singleClickTimer.Start();
-            }
-        };
-        videoStage.PointerWheelChanged += OnPlayerWheel;
 
         _videoHost.HandleCreated += hwnd =>
         {
@@ -437,39 +128,36 @@ public sealed class PlayerView : UserControl, IDisposable
                 }
                 else
                 {
-                    _statusBadgeTxt.Text = "libmpv не найден";
                     _missingMpvBanner.IsVisible = true;
                 }
             });
         };
 
-        var playerGrid = new Grid
-        {
-            Background = new SolidColorBrush(Color.Parse("#08090D")),
-            RowDefinitions = new RowDefinitions("Auto,*,Auto")
-        };
-        Grid.SetRow(_topBar, 0);
-        Grid.SetRow(videoStage, 1);
-        Grid.SetRow(_bottomDock, 2);
-        playerGrid.Children.Add(_topBar);
-        playerGrid.Children.Add(videoStage);
-        playerGrid.Children.Add(_bottomDock);
-
-        Content = playerGrid;
+        AttachedToVisualTree += OnAttached;
+        DetachedFromVisualTree += (_, _) => DestroyHudOverlay();
 
         _tickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
         _tickTimer.Tick += OnTick;
         _tickTimer.Start();
 
-        _hideControlsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
-        _hideControlsTimer.Tick += (_, _) =>
+        _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _countdownTimer.Tick += (_, _) =>
         {
-            if (_isFullscreen && !_isDraggingSeek)
+            if (_nextCountdownSec is null) { _countdownTimer.Stop(); return; }
+            var nextIdx = _queue.CurrentIndex + 1;
+            if (_nextCountdownSec <= 1)
             {
-                _topBar.IsVisible = false;
-                _bottomDock.IsVisible = false;
+                _nextCountdownSec = null;
+                _countdownTimer.Stop();
+                _hud?.UpdateCountdown(null, null);
+                SwitchToEpisode(nextIdx);
             }
-            _hideControlsTimer.Stop();
+            else
+            {
+                _nextCountdownSec--;
+                var nextTitle = _queue.Items is not null && nextIdx < _queue.Items.Count ? _queue.Items[nextIdx].Title : "";
+                _hud?.UpdateCountdown(_nextCountdownSec, nextTitle);
+            }
         };
 
         _smtcPlayHandler = () => Dispatcher.UIThread.Post(() => _mpv.SetPaused(false));
@@ -483,129 +171,160 @@ public sealed class PlayerView : UserControl, IDisposable
         _smtc.PreviousRequested += _smtcPrevHandler;
     }
 
+    private void OnAttached(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        Focus();
+        if (_disposed || _hud is not null) return;
+        _ownerWindow = TopLevel.GetTopLevel(this) as Window;
+        if (_ownerWindow is null) return;
+
+        var step = Math.Max(5, _container.SettingsRepo.CurrentSettings.RewindSeconds);
+        _hud = new PlayerHudWindow(step);
+        _hud.AttachProviders(
+            () => _mpv.GetTracks(),
+            () => (_queue, _speed, _boostDb, _aspectMode));
+
+        _hud.ClosePlayerRequested += () => _onClose();
+        _hud.PlayPauseRequested += () => _mpv.TogglePause();
+        _hud.SeekRelativeRequested += delta => SeekWithCooldown(delta, relative: true);
+        _hud.SeekAbsoluteRequested += sec => SeekWithCooldown(sec, relative: false);
+        _hud.VolumeChangedRequested += vol =>
+        {
+            _volume = Math.Clamp(vol, 0, 100);
+            _mpv.SetVolume(_volume);
+        };
+        _hud.MuteToggleRequested += ToggleMute;
+        _hud.FullscreenToggleRequested += ToggleFullscreen;
+        _hud.SwitchEpisodeRequested += rel => SwitchToEpisode(_queue.CurrentIndex + rel);
+        _hud.SetAudioTrackRequested += id =>
+        {
+            _mpv.SetAudioTrack(id);
+            _hud?.ShowFeedback($"🎧 Аудиодорожка #{id}");
+        };
+        _hud.SetSubtitleTrackRequested += id =>
+        {
+            _mpv.SetSubtitleTrack(id);
+            _hud?.ShowFeedback(id <= 0 ? "💬 Субтитры выкл" : $"💬 Субтитры #{id}");
+        };
+        _hud.AddSubtitleFileRequested += path =>
+        {
+            _mpv.AddExternalSubtitle(path);
+            _hud?.ShowFeedback($"💬 Загружены субтитры: {Path.GetFileName(path)}");
+        };
+        _hud.SetSpeedRequested += spd =>
+        {
+            _speed = spd;
+            _mpv.SetSpeed(spd);
+            _hud?.UpdateEffectLabels(_speed, _boostDb, _aspectMode);
+            _hud?.ShowFeedback($"⚡ Скорость {spd:0.##}x");
+        };
+        _hud.SetBoostRequested += db =>
+        {
+            _boostDb = db;
+            _mpv.SetAudioBoostDb(db);
+            _hud?.UpdateEffectLabels(_speed, _boostDb, _aspectMode);
+            _hud?.ShowFeedback(db <= 0.1f ? "🔊 Усиление выкл" : $"🔊 Усиление +{db:0} dB");
+        };
+        _hud.CycleAspectRequested += () =>
+        {
+            _aspectMode = (_aspectMode + 1) % 4;
+            _mpv.SetAspectMode(_aspectMode);
+            _hud?.UpdateEffectLabels(_speed, _boostDb, _aspectMode);
+            var label = _aspectMode switch { 1 => "Обрезать", 2 => "Растянуть", 3 => "16:9", _ => "Вписать" };
+            _hud?.ShowFeedback($"Масштаб: {label}");
+        };
+        _hud.DownloadRequested += async () =>
+        {
+            var cur = CurrentItem();
+            await _container.DownloadManager.EnqueueAsync(new DownloadRequest(
+                cur.StreamUrl,
+                cur.Title,
+                SourceType: string.IsNullOrWhiteSpace(_queue.TorrHash) ? "ONLINE" : "TORRENT",
+                CardId: _queue.CardId,
+                MediaType: _queue.MediaType,
+                Season: cur.Season,
+                Episode: cur.Episode,
+                PosterPath: _queue.PosterPath,
+                TorrHash: _queue.TorrHash,
+                TorrFileId: cur.FileIndex));
+            _hud?.ShowFeedback($"⬇ Добавлено в загрузки: {cur.Title}");
+        };
+        _hud.OpenExternalRequested += exe => LaunchExternal(exe);
+        _hud.ForwardKeyDown += ke => OnPlayerKeyDown(this, ke);
+
+        var cur = CurrentItem();
+        var epLabel = cur.Season > 0 && cur.Episode > 0 ? $"S{cur.Season:00}E{cur.Episode:00}" : "";
+        _hud.UpdateMetadata(cur.Title, epLabel, _queue.Items is { Count: > 1 }, _queue.Items is not null && _queue.CurrentIndex + 1 < _queue.Items.Count);
+        _hud.UpdateEffectLabels(_speed, _boostDb, _aspectMode);
+        _hud.SetVolumeVisual(_volume, _isMuted);
+
+        _ownerWindow.PositionChanged += OnOwnerBoundsChanged;
+        _ownerWindow.PropertyChanged += OnOwnerPropertyChanged;
+        LayoutUpdated += OnStageLayoutUpdated;
+
+        SyncHudBounds();
+        _hud.Show(_ownerWindow);
+        Dispatcher.UIThread.Post(SyncHudBounds, DispatcherPriority.Render);
+    }
+
+    private void OnOwnerBoundsChanged(object? sender, PixelPointEventArgs e) => SyncHudBounds();
+
+    private void OnOwnerPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Window.WindowStateProperty || e.Property == Visual.BoundsProperty || e.Property == Visual.IsVisibleProperty)
+            SyncHudBounds();
+    }
+
+    private void OnStageLayoutUpdated(object? sender, EventArgs e) => SyncHudBounds();
+
+    private void SyncHudBounds()
+    {
+        if (_disposed || _hud is null || _ownerWindow is null) return;
+        if (!_ownerWindow.IsVisible || _ownerWindow.WindowState == WindowState.Minimized || Bounds.Width < 20 || Bounds.Height < 20)
+        {
+            if (_hud.IsVisible) _hud.Hide();
+            return;
+        }
+
+        try
+        {
+            var topLeft = this.PointToScreen(new Point(0, 0));
+            if (!_hud.IsVisible) _hud.Show(_ownerWindow);
+            if (_hud.Position != topLeft) _hud.Position = topLeft;
+            if (Math.Abs(_hud.Width - Bounds.Width) > 0.5) _hud.Width = Bounds.Width;
+            if (Math.Abs(_hud.Height - Bounds.Height) > 0.5) _hud.Height = Bounds.Height;
+        }
+        catch { /* ignore during teardown */ }
+    }
+
+    private void DestroyHudOverlay()
+    {
+        LayoutUpdated -= OnStageLayoutUpdated;
+        if (_ownerWindow is not null)
+        {
+            _ownerWindow.PositionChanged -= OnOwnerBoundsChanged;
+            _ownerWindow.PropertyChanged -= OnOwnerPropertyChanged;
+            _ownerWindow = null;
+        }
+        if (_hud is not null)
+        {
+            try { _hud.Close(); } catch { }
+            _hud = null;
+        }
+    }
+
     private void SeekWithCooldown(double seconds, bool relative)
     {
         _seekCooldownUntilMs = Environment.TickCount64 + 900;
         if (relative)
+        {
             _mpv.SeekRelative(seconds);
+            var sign = seconds >= 0 ? "+" : "";
+            _hud?.ShowFeedback($"{(seconds >= 0 ? "⏩" : "⏪")} {sign}{(int)seconds}с");
+        }
         else
+        {
             _mpv.SeekAbsolute(seconds);
-    }
-
-    private void OpenTracksFlyout(Control anchor)
-    {
-        var flyout = new Flyout { Placement = PlacementMode.Top };
-        var panel = new StackPanel { Spacing = 8, Width = 340 };
-
-        void Rebuild()
-        {
-            panel.Children.Clear();
-            var tracks = _mpv.GetTracks();
-            panel.Children.Add(new TextBlock { Text = "Аудиодорожки", FontWeight = FontWeight.SemiBold, FontSize = 13 });
-            var audio = tracks.Where(t => t.Type == "audio").ToList();
-            if (audio.Count == 0) panel.Children.Add(new TextBlock { Text = "Не обнаружено", Opacity = 0.65, FontSize = 12 });
-            foreach (var a in audio)
-            {
-                var label = $"{(a.Selected ? "✓  " : "     ")}#{a.Id} {(string.IsNullOrWhiteSpace(a.Title) ? "Дорожка" : a.Title)} [{a.Lang} {a.Codec}]";
-                var btn = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
-                if (a.Selected) btn.Classes.Add("accent");
-                var id = a.Id;
-                btn.Click += (_, _) =>
-                {
-                    _mpv.SetAudioTrack(id);
-                    flyout.Hide();
-                };
-                panel.Children.Add(btn);
-            }
-
-            panel.Children.Add(UiFactory.Divider());
-            panel.Children.Add(new TextBlock { Text = "Субтитры", FontWeight = FontWeight.SemiBold, FontSize = 13 });
-            var offBtn = new Button { Content = "Отключить субтитры", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
-            offBtn.Click += (_, _) => { _mpv.SetSubtitleTrack(0); flyout.Hide(); };
-            panel.Children.Add(offBtn);
-
-            foreach (var sub in tracks.Where(t => t.Type == "sub"))
-            {
-                var label = $"{(sub.Selected ? "✓  " : "     ")}#{sub.Id} {(string.IsNullOrWhiteSpace(sub.Title) ? "Субтитры" : sub.Title)} [{sub.Lang} {sub.Codec}]";
-                var btn = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
-                if (sub.Selected) btn.Classes.Add("accent");
-                var id = sub.Id;
-                btn.Click += (_, _) => { _mpv.SetSubtitleTrack(id); flyout.Hide(); };
-                panel.Children.Add(btn);
-            }
-
-            var loadSubBtn = new Button { Content = "📂 Загрузить .srt / .ass / .vtt...", HorizontalAlignment = HorizontalAlignment.Stretch, Classes = { "accent" }, Margin = new Thickness(0, 4, 0, 0) };
-            loadSubBtn.Click += async (_, _) =>
-            {
-                flyout.Hide();
-                var top = TopLevel.GetTopLevel(this);
-                if (top is null) return;
-                var picked = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false, Title = "Выберите файл субтитров" });
-                if (picked.Count > 0) _mpv.AddExternalSubtitle(picked[0].Path.LocalPath);
-            };
-            panel.Children.Add(loadSubBtn);
-        }
-
-        Rebuild();
-        flyout.Content = new ScrollViewer { MaxHeight = 380, Content = panel };
-        flyout.ShowAt(anchor);
-    }
-
-    private void OpenEffectsFlyout(Control anchor)
-    {
-        var flyout = new Flyout { Placement = PlacementMode.Top };
-        var panel = new StackPanel { Spacing = 10, Width = 300 };
-
-        panel.Children.Add(new TextBlock { Text = "Скорость воспроизведения", FontWeight = FontWeight.SemiBold, FontSize = 13 });
-        var speedWrap = new WrapPanel();
-        foreach (var sp in new[] { 0.5, 0.75, 1.0, 1.25, 1.5, 2.0 })
-        {
-            var b = new Button { Content = $"{sp:0.##}x", Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 5) };
-            if (Math.Abs(_speed - sp) < 0.01) b.Classes.Add("accent");
-            var val = sp;
-            b.Click += (_, _) => { _speed = val; _mpv.SetSpeed(val); flyout.Hide(); };
-            speedWrap.Children.Add(b);
-        }
-        panel.Children.Add(speedWrap);
-
-        panel.Children.Add(UiFactory.Divider());
-        panel.Children.Add(new TextBlock { Text = "Усиление звука (чистый PCM)", FontWeight = FontWeight.SemiBold, FontSize = 13 });
-        var boostWrap = new WrapPanel();
-        foreach (var (db, lbl) in new[] { (0f, "Выкл"), (3f, "+3 dB"), (6f, "+6 dB"), (9f, "+9 dB"), (12f, "+12 dB") })
-        {
-            var b = new Button { Content = lbl, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 5) };
-            if (Math.Abs(_boostDb - db) < 0.1f) b.Classes.Add("accent");
-            var v = db;
-            b.Click += (_, _) => { _boostDb = v; _mpv.SetAudioBoostDb(v); flyout.Hide(); };
-            boostWrap.Children.Add(b);
-        }
-        panel.Children.Add(boostWrap);
-
-        panel.Children.Add(UiFactory.Divider());
-        panel.Children.Add(new TextBlock { Text = "Масштаб кадра", FontWeight = FontWeight.SemiBold, FontSize = 13 });
-        var aspWrap = new WrapPanel();
-        for (var i = 0; i < AspectLabels.Length; i++)
-        {
-            var idx = i;
-            var b = new Button { Content = AspectLabels[i], Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 5) };
-            if (_aspectMode == idx) b.Classes.Add("accent");
-            b.Click += (_, _) => { _aspectMode = idx; _mpv.SetAspectMode(idx); flyout.Hide(); };
-            aspWrap.Children.Add(b);
-        }
-        panel.Children.Add(aspWrap);
-
-        flyout.Content = panel;
-        flyout.ShowAt(anchor);
-    }
-
-    private void WakeControls()
-    {
-        if (!_topBar.IsVisible) _topBar.IsVisible = true;
-        if (!_bottomDock.IsVisible) _bottomDock.IsVisible = true;
-        if (_isFullscreen)
-        {
-            _hideControlsTimer.Stop();
-            _hideControlsTimer.Start();
         }
     }
 
@@ -623,21 +342,24 @@ public sealed class PlayerView : UserControl, IDisposable
         _activeUrl = cur.StreamUrl;
         _activeTitle = cur.Title;
         _autoAdvanced = false;
-        _titleTxt.Text = cur.Title;
-        _statusBadgeTxt.Text = "Буферизация...";
-        _statusBadgeTxt.IsVisible = true;
-        _prevBtn.IsVisible = _queue.Items is { Count: > 1 } && _queue.CurrentIndex > 0;
-        _nextBtn.IsVisible = _queue.Items is { Count: > 1 } && _queue.CurrentIndex + 1 < _queue.Items.Count;
+        _nextCountdownSec = null;
+        _countdownTimer.Stop();
+        _hud?.UpdateCountdown(null, null);
 
         var epLabel = cur.Season > 0 && cur.Episode > 0 ? $"S{cur.Season:00}E{cur.Episode:00}" : "";
-        _epBadgeTxt.Text = epLabel;
-        _epBadge.IsVisible = !string.IsNullOrWhiteSpace(epLabel);
+        _hud?.UpdateMetadata(
+            cur.Title,
+            epLabel,
+            _queue.Items is { Count: > 1 },
+            _queue.Items is not null && _queue.CurrentIndex + 1 < _queue.Items.Count);
 
         _ = Task.Run(() =>
         {
             _mpv.LoadFile(cur.StreamUrl);
             _mpv.SetAudioBoostDb(_boostDb);
             _mpv.SetSpeed(_speed);
+            _mpv.SetVolume(_volume);
+            _mpv.SetMute(_isMuted);
         });
 
         _smtc.UpdateNowPlaying(cur.Title, epLabel, true);
@@ -678,52 +400,27 @@ public sealed class PlayerView : UserControl, IDisposable
             if (_disposed) return;
 
             var (pos, dur, paused, buffering, eof) = state;
-            _playPauseBtn.Content = paused ? "▶" : "⏸";
-
-            if (dur > 0)
-            {
-                _statusBadgeTxt.IsVisible = buffering;
-                if (buffering) _statusBadgeTxt.Text = "Буферизация...";
-
-                _updatingSliderFromTick = true;
-                try
-                {
-                    _seekSlider.Maximum = dur;
-                    if (!_isDraggingSeek && Environment.TickCount64 > _seekCooldownUntilMs)
-                    {
-                        _seekSlider.Value = Math.Clamp(pos, 0, dur);
-                        _posTxt.Text = Fmt(pos);
-                    }
-                    _durTxt.Text = Fmt(dur);
-                }
-                finally
-                {
-                    _updatingSliderFromTick = false;
-                }
-            }
-            else if (buffering)
-            {
-                _statusBadgeTxt.IsVisible = true;
-                _statusBadgeTxt.Text = "Открытие потока...";
-            }
+            TorrServerLiveStats? stats = null;
 
             _tickCount++;
             if (_tickCount % 10 == 0 && dur > 0) SaveCurrentTimeline(pos, dur);
 
-            if (!string.IsNullOrWhiteSpace(_queue.TorrHash) && (buffering || _tickCount % 4 == 0))
+            if (!string.IsNullOrWhiteSpace(_queue.TorrHash) && (buffering || dur <= 0 || _tickCount % 4 == 0))
             {
-                var st = await _container.TorrServer.GetLiveStatsAsync(_queue.TorrHash);
-                if (st is not null && !_disposed)
-                {
-                    _telemetryTxt.Text = $"↓ {TorrentTitleParser.FormatBytes(st.DownloadSpeedBytesPerSec)}/с • Буфер {st.PreloadPercent}% • Пиры {st.ActivePeers}/{st.TotalPeers}";
-                }
+                stats = await _container.TorrServer.GetLiveStatsAsync(_queue.TorrHash);
             }
+
+            if (_disposed) return;
+            _hud?.UpdatePlaybackState(pos, dur, paused, buffering || dur <= 0, _seekCooldownUntilMs, stats, _isFullscreen);
 
             if (eof && !_autoAdvanced && _container.SettingsRepo.CurrentSettings.AutoPlayNextEpisode &&
                 _queue.Items is not null && _queue.CurrentIndex + 1 < _queue.Items.Count)
             {
                 _autoAdvanced = true;
-                SwitchToEpisode(_queue.CurrentIndex + 1);
+                _nextCountdownSec = 5;
+                var nextIdx = _queue.CurrentIndex + 1;
+                _hud?.UpdateCountdown(5, _queue.Items[nextIdx].Title);
+                _countdownTimer.Start();
             }
         }
         finally
@@ -743,53 +440,52 @@ public sealed class PlayerView : UserControl, IDisposable
         _ = _container.Repository.SaveTimelineAsync(_queue.CardId, _queue.MediaType, cur.Season, cur.Episode, (long)(p * 1000), (long)(d * 1000));
     }
 
-    private void OnFileDrop(object? sender, DragEventArgs e)
+    private void ToggleMute()
     {
-        var files = e.Data.GetFiles();
-        if (files is null) return;
-        foreach (var f in files)
-        {
-            var ext = Path.GetExtension(f.Name).ToLowerInvariant();
-            if (ext is ".srt" or ".ass" or ".ssa" or ".vtt")
-            {
-                _mpv.AddExternalSubtitle(f.Path.LocalPath);
-                break;
-            }
-        }
+        _isMuted = !_isMuted;
+        _mpv.SetMute(_isMuted);
+        _hud?.SetVolumeVisual(_volume, _isMuted);
+        _hud?.ShowFeedback(_isMuted ? "🔇 Звук выкл" : $"🔊 Громкость {_volume}%");
     }
 
     private void OnPlayerKeyDown(object? sender, KeyEventArgs e)
     {
-        WakeControls();
+        _hud?.WakeHud();
         var step = Math.Max(5, _container.SettingsRepo.CurrentSettings.RewindSeconds);
         switch (e.Key)
         {
             case Key.Space: case Key.K: _mpv.TogglePause(); e.Handled = true; break;
             case Key.Left: SeekWithCooldown(-step, relative: true); e.Handled = true; break;
             case Key.Right: SeekWithCooldown(step, relative: true); e.Handled = true; break;
-            case Key.Up: _volumeSlider.Value = Math.Min(100, _volumeSlider.Value + 5); e.Handled = true; break;
-            case Key.Down: _volumeSlider.Value = Math.Max(0, _volumeSlider.Value - 5); e.Handled = true; break;
-            case Key.M:
-                _isMuted = !_isMuted;
-                _mpv.SetMute(_isMuted);
-                _muteBtn.Content = _isMuted ? "🔇" : "🔊";
+            case Key.Up:
+                _volume = Math.Min(100, _volume + 5);
+                _mpv.SetVolume(_volume);
+                _hud?.SetVolumeVisual(_volume, _isMuted);
+                _hud?.ShowFeedback($"🔊 Громкость {_volume}%");
                 e.Handled = true;
                 break;
+            case Key.Down:
+                _volume = Math.Max(0, _volume - 5);
+                _mpv.SetVolume(_volume);
+                _hud?.SetVolumeVisual(_volume, _isMuted);
+                _hud?.ShowFeedback($"🔊 Громкость {_volume}%");
+                e.Handled = true;
+                break;
+            case Key.M: ToggleMute(); e.Handled = true; break;
             case Key.F: case Key.F11: ToggleFullscreen(); e.Handled = true; break;
-            case Key.H:
-                var vis = !_topBar.IsVisible;
-                _topBar.IsVisible = vis;
-                _bottomDock.IsVisible = vis;
-                e.Handled = true;
-                break;
+            case Key.H: _hud?.ToggleHudVisibility(); e.Handled = true; break;
             case Key.OemOpenBrackets:
                 _speed = Math.Max(0.25, Math.Round(_speed - 0.25, 2));
                 _mpv.SetSpeed(_speed);
+                _hud?.UpdateEffectLabels(_speed, _boostDb, _aspectMode);
+                _hud?.ShowFeedback($"⚡ Скорость {_speed:0.##}x");
                 e.Handled = true;
                 break;
             case Key.OemCloseBrackets:
                 _speed = Math.Min(3.0, Math.Round(_speed + 0.25, 2));
                 _mpv.SetSpeed(_speed);
+                _hud?.UpdateEffectLabels(_speed, _boostDb, _aspectMode);
+                _hud?.ShowFeedback($"⚡ Скорость {_speed:0.##}x");
                 e.Handled = true;
                 break;
             case Key.N: SwitchToEpisode(_queue.CurrentIndex + 1); e.Handled = true; break;
@@ -801,47 +497,26 @@ public sealed class PlayerView : UserControl, IDisposable
         }
     }
 
-    private void OnPlayerWheel(object? sender, PointerWheelEventArgs e)
-    {
-        _volumeSlider.Value = Math.Clamp(_volumeSlider.Value + e.Delta.Y * 5, 0, 100);
-        WakeControls();
-    }
-
     private void ToggleFullscreen()
     {
         _isFullscreen = !_isFullscreen;
-        _fsBtn.Content = _isFullscreen ? "🗗" : "⛶";
-        ToolTip.SetTip(_fsBtn, _isFullscreen ? "Выйти из полного экрана (F)" : "Полный экран (F)");
         _onToggleFullscreen(_isFullscreen);
-        if (_isFullscreen)
+        _hud?.WakeHud();
+        Dispatcher.UIThread.Post(SyncHudBounds, DispatcherPriority.Render);
+    }
+
+    private void LaunchExternal(string? explicitExePath)
+    {
+        _mpv.SetPaused(true);
+        var path = explicitExePath ?? _container.SettingsRepo.CurrentSettings.ExternalPlayerPath;
+        if (ExternalPlayerService.Launch(_activeUrl, _activeTitle, path))
         {
-            WakeControls();
+            _hud?.ShowFeedback("↗ Запущено во внешнем плеере");
         }
         else
         {
-            _hideControlsTimer.Stop();
-            _topBar.IsVisible = true;
-            _bottomDock.IsVisible = true;
+            _hud?.ShowFeedback("Не удалось запустить внешний плеер");
         }
-    }
-
-    private void OpenExternal()
-    {
-        var exe = _container.SettingsRepo.CurrentSettings.ExternalPlayerPath;
-        try
-        {
-            if (!string.IsNullOrWhiteSpace(exe) && File.Exists(exe))
-                Process.Start(new ProcessStartInfo(exe, $"\"{_activeUrl}\"") { UseShellExecute = true });
-            else
-                Process.Start(new ProcessStartInfo(_activeUrl) { UseShellExecute = true });
-        }
-        catch { /* ignore */ }
-    }
-
-    private static string Fmt(double sec)
-    {
-        var ts = TimeSpan.FromSeconds(Math.Max(0, sec));
-        return ts.TotalHours >= 1 ? ts.ToString(@"h\:mm\:ss") : ts.ToString(@"mm\:ss");
     }
 
     public void Dispose()
@@ -849,8 +524,8 @@ public sealed class PlayerView : UserControl, IDisposable
         if (_disposed) return;
         _disposed = true;
         _tickTimer.Stop();
-        _hideControlsTimer.Stop();
-        _singleClickTimer.Stop();
+        _countdownTimer.Stop();
+        DestroyHudOverlay();
         _smtc.PlayRequested -= _smtcPlayHandler;
         _smtc.PauseRequested -= _smtcPauseHandler;
         _smtc.NextRequested -= _smtcNextHandler;
@@ -1156,6 +831,7 @@ public sealed class SettingsView : UserControl
         // ---- 4. Player & Windows Integrations ----
         var hwSw = new ToggleSwitch { IsChecked = s.HardwareDecoding, OnContent = "Вкл", OffContent = "Выкл" };
         var autoNextSw = new ToggleSwitch { IsChecked = s.AutoPlayNextEpisode, OnContent = "Вкл", OffContent = "Выкл" };
+        var useExtSw = new ToggleSwitch { IsChecked = s.UseExternalPlayer, OnContent = "Вкл", OffContent = "Выкл" };
         var rewindOpts = new[] { 5, 10, 15, 30 }.Select(v => new LabeledOption<int>(v, $"{v} секунд")).ToList();
         var rewindBox = MakeCombo(rewindOpts, x => x.Value == s.RewindSeconds, 150);
         var resumeOpts = new[]
@@ -1166,6 +842,11 @@ public sealed class SettingsView : UserControl
         };
         var resumeBox = MakeCombo(resumeOpts, x => x.Value == s.ResumeMode, 220);
 
+        var detectedPlayers = ExternalPlayerService.DetectInstalledPlayers();
+        var extOpts = new List<LabeledOption<string>> { new("", "Автопоиск / По умолчанию в Windows") };
+        extOpts.AddRange(detectedPlayers.Select(p => new LabeledOption<string>(p.ExePath, $"Найден: {p.Name}")));
+        var detectedBox = MakeCombo(extOpts, x => string.Equals(x.Value, s.ExternalPlayerPath, StringComparison.OrdinalIgnoreCase), 280);
+
         var extPlayerBox = new TextBox { Watermark = "C:\\Program Files\\DAUM\\PotPlayer\\PotPlayerMini64.exe", Text = s.ExternalPlayerPath, Width = 280 };
         var browsePlayerBtn = new Button { Content = "Обзор..." };
         browsePlayerBtn.Click += async (_, _) =>
@@ -1175,6 +856,14 @@ public sealed class SettingsView : UserControl
             var picked = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false, Title = "Выберите .exe внешнего плеера" });
             if (picked.Count > 0) extPlayerBox.Text = picked[0].Path.LocalPath;
         };
+        detectedBox.SelectionChanged += (_, _) =>
+        {
+            if (detectedBox.SelectedItem is LabeledOption<string> opt && !string.IsNullOrWhiteSpace(opt.Value))
+            {
+                extPlayerBox.Text = opt.Value;
+                _container.SettingsRepo.UpdateSettings(x => x with { ExternalPlayerPath = opt.Value });
+            }
+        };
 
         var rpcSw = new ToggleSwitch { IsChecked = s.DiscordRichPresenceEnabled, OnContent = "Вкл", OffContent = "Выкл" };
         var smtcSw = new ToggleSwitch { IsChecked = s.WindowsSmtcEnabled, OnContent = "Вкл", OffContent = "Выкл" };
@@ -1182,6 +871,7 @@ public sealed class SettingsView : UserControl
 
         hwSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { HardwareDecoding = hwSw.IsChecked == true });
         autoNextSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { AutoPlayNextEpisode = autoNextSw.IsChecked == true });
+        useExtSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { UseExternalPlayer = useExtSw.IsChecked == true });
         rewindBox.SelectionChanged += (_, _) => { if (rewindBox.SelectedItem is LabeledOption<int> r) _container.SettingsRepo.UpdateSettings(x => x with { RewindSeconds = r.Value }); };
         resumeBox.SelectionChanged += (_, _) => { if (resumeBox.SelectedItem is LabeledOption<ResumeMode> rm) _container.SettingsRepo.UpdateSettings(x => x with { ResumeMode = rm.Value }); };
         extPlayerBox.TextChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { ExternalPlayerPath = extPlayerBox.Text ?? "" });
@@ -1203,7 +893,11 @@ public sealed class SettingsView : UserControl
                 UiFactory.Divider(),
                 UiFactory.SettingRow("Автопереключение серий", "Запускать следующий эпизод после завершения текущего", autoNextSw),
                 UiFactory.Divider(),
-                UiFactory.SettingRow("Внешний плеер", "PotPlayer, VLC или MPC-HC по кнопке «Внешний»", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { extPlayerBox, browsePlayerBtn } }),
+                UiFactory.SettingRow("Внешний плеер по умолчанию", "Открывать видео сразу в PotPlayer / VLC / MPC-HC вместо встроенного", useExtSw),
+                UiFactory.Divider(),
+                UiFactory.SettingRow("Обнаруженные плееры", detectedPlayers.Count > 0 ? $"Найдено программ: {string.Join(", ", detectedPlayers.Select(p => p.Name))}" : "Установите PotPlayer, VLC или MPC-HC либо укажите .exe ниже", detectedBox),
+                UiFactory.Divider(),
+                UiFactory.SettingRow("Путь к .exe внешнему плееру", "Можно выбрать вручную или оставить автопоиск", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { extPlayerBox, browsePlayerBtn } }),
                 UiFactory.Divider(),
                 UiFactory.SettingRow("Медиа-клавиши Windows (SMTC)", "Управление паузой с клавиатуры и оверлея громкости Windows", smtcSw),
                 UiFactory.Divider(),

@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.0.3 — Transparent Mobile-Style Player HUD, Fullscreen Fix & External Players
+
+### English
+- **Redesigned Transparent Player HUD (Mobile Prism Parity):**
+  - Replaced opaque top/bottom player toolbars with a real transparent DWM overlay window (`PlayerHudWindow`) directly atop edge-to-edge hardware-accelerated `libmpv` video.
+  - Features smooth fade-in/fade-out scrim gradients, large centered circular `▶ / ⏸` & `↺/↻` transport buttons, floating top track/subtitle/speed/boost/episode controls, bottom seekbar with `+85с` Skip Intro & Next Episode chips, next-episode countdown overlay, lock mode, and in-HUD translucent drawers.
+- **True Borderless Fullscreen Fixed:**
+  - Fixed `AppWindow` fullscreen transitions (`F`, `F11`, double-click, or `⛶`) so the player expands across 100% of the monitor without titlebar/taskbar borders remaining visible.
+- **First-Class Windows External Players Support:**
+  - Added automatic detection (`ExternalPlayerService`) for **PotPlayer**, **VLC Media Player**, **MPC-HC**, **MPC-BE**, **mpv**, **mpv.net**, and **KMPlayer**, plus custom `.exe` selection.
+  - Added "Use External Player by Default" and installed-player picker in Settings, plus one-click external player launch from the Player HUD, Torrent file list, and Downloads Manager.
+
+### Українська
+- **Новий прозорий плеєр у стилі мобільної версії Prism:**
+  - Замість суцільних чорних панелей реалізовано напівпрозорий оверлей (`PlayerHudWindow`) поверх відео на весь екран із плавним зникненням.
+  - Великі центральні кнопки `↺ / ▶ / ↻`, верхня панель доріжок/субтитрів/серій/швидкості/підсилення, чипси `+85с` і «Наступна серія», таймер переходу та прозорі меню всередині плеєра.
+- **Виправлено повноекранний режим (`F` / `F11` / подвійний клік / `⛶`):**
+  - Вікно коректно переходить у справжній безрамковий повноекранний режим поверх панелі задач.
+- **Підтримка зовнішніх плеєрів Windows:**
+  - Автовизначення **PotPlayer**, **VLC**, **MPC-HC**, **MPC-BE**, **mpv**, **KMPlayer** + вибір `.exe` вручну, перемикач у налаштуваннях та швидкий запуск із плеєра, торентів і завантажень.
+
+### Русский
+- **Переработанный прозрачный плеер (как в мобильной версии Prism):**
+  - Вместо непрозрачных верхних и нижних полос реализован настоящий полупрозрачный HUD-оверлей (`PlayerHudWindow`) поверх видеопотока от края до края с плавным появлением и автоскрытием.
+  - Большие центральные кнопки `↺ / ▶ / ↻`, верхнее меню серий/дорожек/субтитров/скорости/усиления, быстрые кнопки `+85с` и «Следующая серия», блокировка экрана и полупрозрачные встроенные шторки списков.
+- **Исправлен полноэкранный режим (`F` / `F11` / двойной клик / кнопка `⛶`):**
+  - Исправлена работа полноэкранного режима на `AppWindow` — плеер теперь полноценно разворачивается на 100% экрана без рамок и заголовка.
+- **Полноценная поддержка внешних плееров:**
+  - Автопоиск установленных на ПК плееров (**PotPlayer**, **VLC**, **MPC-HC**, **MPC-BE**, **mpv**, **mpv.net**, **KMPlayer**) и ручной выбор `.exe`.
+  - В настройках добавлен переключатель «Использовать внешний плеер по умолчанию» и выбор найденного плеера, а также быстрый запуск внешнего плеера прямо из оверлея плеера, списка файлов торрента и менеджера загрузок.
+
 ## v1.0.2 — Windows Media Player Style & Smooth Transitions
 
 ### English

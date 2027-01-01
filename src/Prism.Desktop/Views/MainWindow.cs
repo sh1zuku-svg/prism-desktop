@@ -41,6 +41,7 @@ public sealed class MainWindow : AppWindow
     private Func<Control>? _currentFactory;
     private PlayerView? _activePlayer;
     private WindowState _stateBeforeFullscreen = WindowState.Normal;
+    private bool _isPlayerFullscreen;
     private string? _lastModalShownId;
     private bool _forceClose;
     private DispatcherTimer? _toastTimer;
@@ -539,6 +540,14 @@ public sealed class MainWindow : AppWindow
 
     public void OpenPlayer(string url, string title, PlaybackQueueContext queue)
     {
+        var s = _c.SettingsRepo.CurrentSettings;
+        if (s.UseExternalPlayer && ExternalPlayerService.Launch(url, title, s.ExternalPlayerPath))
+        {
+            ShowToast($"Запуск во внешнем плеере: {title}");
+            _discord.SetWatching(title);
+            return;
+        }
+
         ClosePlayer();
         _c.ActivePlaybackQueue = queue;
         var player = new PlayerView(
@@ -563,16 +572,11 @@ public sealed class MainWindow : AppWindow
     private void ClosePlayer()
     {
         if (_activePlayer is null) return;
+        SetFullscreen(false);
         _playerOverlay.IsVisible = false;
         _playerOverlay.Children.Clear();
         _activePlayer.Dispose();
         _activePlayer = null;
-        if (WindowState == WindowState.FullScreen)
-        {
-            WindowState = _stateBeforeFullscreen;
-        }
-        Grid.SetRow(_playerOverlay, 1);
-        Grid.SetRowSpan(_playerOverlay, 1);
         _titleBarRow.IsVisible = true;
         _nav.IsVisible = true;
         _titleSearchBox.IsVisible = true;
@@ -583,17 +587,32 @@ public sealed class MainWindow : AppWindow
 
     private void SetFullscreen(bool fullscreen)
     {
-        if (fullscreen && WindowState != WindowState.FullScreen)
+        if (fullscreen == _isPlayerFullscreen) return;
+        _isPlayerFullscreen = fullscreen;
+
+        if (fullscreen)
         {
-            _stateBeforeFullscreen = WindowState;
+            if (WindowState != WindowState.FullScreen)
+                _stateBeforeFullscreen = WindowState;
+
             _titleBarRow.IsVisible = false;
             Grid.SetRow(_playerOverlay, 0);
             Grid.SetRowSpan(_playerOverlay, 2);
+
+            TitleBar.ExtendsContentIntoTitleBar = false;
+            SystemDecorations = SystemDecorations.None;
+            if (WindowState == WindowState.Maximized)
+                WindowState = WindowState.Normal;
             WindowState = WindowState.FullScreen;
         }
-        else if (!fullscreen && WindowState == WindowState.FullScreen)
+        else
         {
-            WindowState = _stateBeforeFullscreen;
+            WindowState = _stateBeforeFullscreen == WindowState.FullScreen ? WindowState.Normal : _stateBeforeFullscreen;
+            SystemDecorations = SystemDecorations.Full;
+            TitleBar.ExtendsContentIntoTitleBar = true;
+            TitleBar.TitleBarHitTestType = TitleBarHitTestType.Complex;
+            TitleBar.Height = 46;
+
             Grid.SetRow(_playerOverlay, 1);
             Grid.SetRowSpan(_playerOverlay, 1);
             _titleBarRow.IsVisible = true;
@@ -738,7 +757,7 @@ public sealed class MainWindow : AppWindow
         }
         else if (e.Key == Key.Escape && _activePlayer is not null)
         {
-            if (WindowState == WindowState.FullScreen)
+            if (_isPlayerFullscreen || WindowState == WindowState.FullScreen)
                 SetFullscreen(false);
             else
                 ClosePlayer();

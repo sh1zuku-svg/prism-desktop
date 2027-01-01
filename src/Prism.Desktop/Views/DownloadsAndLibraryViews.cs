@@ -176,9 +176,13 @@ public sealed class DownloadsView : UserControl
                 d.FilePath,
                 d.Title,
                 new PlaybackQueueContext("", new[] { new PlaybackEpisodeItem(d.Title, d.FilePath, d.Season, d.Episode) }, 0, d.CardId, d.MediaType, d.PosterPath));
+            var extBtn = new Button { Content = "↗" };
+            ToolTip.SetTip(extBtn, "Открыть во внешнем плеере");
+            extBtn.Click += (_, _) => ExternalPlayerService.Launch(d.FilePath, d.Title, _container.SettingsRepo.CurrentSettings.ExternalPlayerPath);
             var expBtn = new Button { Content = "📁 В папке" };
             expBtn.Click += (_, _) => UiFactory.OpenInExplorer(d.FilePath);
             btnStack.Children.Add(playBtn);
+            btnStack.Children.Add(extBtn);
             btnStack.Children.Add(expBtn);
         }
 

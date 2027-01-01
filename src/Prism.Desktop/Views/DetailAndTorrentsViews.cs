@@ -642,6 +642,13 @@ public sealed class TorrentsView : UserControl
                 dlg.Hide();
                 await UiFactory.LaunchTorrentPreloadAsync(owner, _container, torr, idx, _movie?.Id ?? 0, _movie?.MediaType ?? MediaType.Movie, _movie?.PosterPath, _onPlay);
             };
+            var extPlayBtn = new Button { Content = "↗" };
+            ToolTip.SetTip(extPlayBtn, "Открыть во внешнем плеере");
+            extPlayBtn.Click += (_, _) =>
+            {
+                var url = _container.TorrServer.BuildStreamUrl(torr.Hash, file);
+                ExternalPlayerService.Launch(url, file.DisplayTitle, _container.SettingsRepo.CurrentSettings.ExternalPlayerPath);
+            };
             var dlBtn = new Button { Content = "⬇" };
             dlBtn.Click += async (_, _) =>
             {
@@ -658,7 +665,7 @@ public sealed class TorrentsView : UserControl
                     TorrFileId: file.Id));
             };
             var row = new DockPanel { LastChildFill = true };
-            var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { dlBtn, playBtn } };
+            var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { dlBtn, extPlayBtn, playBtn } };
             DockPanel.SetDock(btns, Dock.Right);
             row.Children.Add(btns);
             row.Children.Add(new StackPanel
