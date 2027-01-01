@@ -227,7 +227,7 @@ public sealed class MainWindow : AppWindow
 
         var rootGrid = new Grid
         {
-            RowDefinitions = new RowDefinitions("46,*")
+            RowDefinitions = new RowDefinitions("Auto,*")
         };
         Grid.SetRow(_titleBarRow, 0);
         Grid.SetRow(_nav, 1);
@@ -596,14 +596,31 @@ public sealed class MainWindow : AppWindow
                 _stateBeforeFullscreen = WindowState;
 
             _titleBarRow.IsVisible = false;
+            _nav.IsVisible = false;
+            _toastBanner.IsVisible = false;
             Grid.SetRow(_playerOverlay, 0);
             Grid.SetRowSpan(_playerOverlay, 2);
 
+            TitleBar.Height = 0;
             TitleBar.ExtendsContentIntoTitleBar = false;
             SystemDecorations = SystemDecorations.None;
+
             if (WindowState == WindowState.Maximized)
+            {
                 WindowState = WindowState.Normal;
-            WindowState = WindowState.FullScreen;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_isPlayerFullscreen)
+                    {
+                        WindowState = WindowState.FullScreen;
+                        _activePlayer?.Focus();
+                    }
+                }, DispatcherPriority.Render);
+            }
+            else
+            {
+                WindowState = WindowState.FullScreen;
+            }
         }
         else
         {
@@ -616,6 +633,8 @@ public sealed class MainWindow : AppWindow
             Grid.SetRow(_playerOverlay, 1);
             Grid.SetRowSpan(_playerOverlay, 1);
             _titleBarRow.IsVisible = true;
+            if (_activePlayer is null)
+                _nav.IsVisible = true;
         }
     }
 

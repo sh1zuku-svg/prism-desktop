@@ -13,35 +13,63 @@ using Prism.Desktop.Integrations;
 namespace Prism.Desktop.Views;
 
 /// <summary>
-/// Owned transparent DWM overlay window rendered directly over the hardware-accelerated libmpv child HWND,
-/// replicating the mobile Prism translucent HUD (top bar, center transport, bottom seekbar & chips) on Windows 10/11.
+/// Owned transparent overlay HUD rendered over the hardware-accelerated libmpv video surface.
+/// Uses crisp vector PathIcons, smooth auto-hide + cursor hide in fullscreen, and in-HUD glass modals.
 /// </summary>
 public sealed class PlayerHudWindow : Window
 {
     private static readonly string[] AspectLabels = { "Вписать", "Обрезать", "Растянуть", "16:9" };
 
+    // Material/Fluent 24x24 vector SVG paths (no emoji)
+    private const string PathBack = "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z";
+    private const string PathPlay = "M8 5v14l11-7z";
+    private const string PathPause = "M6 19h4V5H6v14zm8-14v14h4V5h-4z";
+    private const string PathReplay = "M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z";
+    private const string PathForward = "M12 5V1l5 5-5 5V7c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6h2c0 4.42-3.58 8-8 8s-8-3.58-8-8 3.58-8 8-8z";
+    private const string PathSkipNext = "M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z";
+    private const string PathFastForward = "M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z";
+    private const string PathVolumeHigh = "M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z";
+    private const string PathVolumeMute = "M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z";
+    private const string PathFullscreen = "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z";
+    private const string PathFullscreenExit = "M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z";
+    private const string PathPlaylist = "M3 10h11v2H3v-2zm0-4h11v2H3V6zm0 8h7v2H3v-2zm13-1v8l6-4-6-4z";
+    private const string PathAudio = "M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z";
+    private const string PathSubtitles = "M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z";
+    private const string PathSpeed = "M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z";
+    private const string PathAspect = "M19 12h-2v3h-3v2h5v-5zM7 9h3V7H5v5h2V9zm14-6H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16.01H3V4.99h18v14.02z";
+    private const string PathDownload = "M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z";
+    private const string PathLock = "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z";
+    private const string PathLockOpen = "M12 17c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm6-9h-1V6c0-2.76-2.24-5-5-5-2.28 0-4.27 1.54-4.84 3.75-.14.54.18 1.08.72 1.22.53.14 1.08-.18 1.22-.72C9.44 3.93 10.63 3 12 3c1.65 0 3 1.35 3 3v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2z";
+    private const string PathOpenInNew = "M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z";
+    private const string PathClose = "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z";
+    private const string PathCheck = "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z";
+    private const string PathFolder = "M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z";
+
+    private readonly Grid _root;
     private readonly Grid _hudContainer;
-    private readonly Border _backdropScrim;
     private readonly TextBlock _titleTxt = new() { FontWeight = FontWeight.SemiBold, FontSize = 15, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _epBadgeTxt = new() { FontSize = 11, FontWeight = FontWeight.Bold, Foreground = Brushes.Black };
     private readonly Border _epBadge = new() { IsVisible = false, Background = new SolidColorBrush(Color.Parse("#F5B841")), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 2), VerticalAlignment = VerticalAlignment.Center };
 
     private readonly Button _episodesBtn;
     private readonly Button _speedBtn;
-    private readonly Button _boostBtn;
+    private readonly TextBlock _speedLabel;
     private readonly Button _aspectBtn;
+    private readonly TextBlock _aspectLabel;
     private readonly Button _fsBtn;
+    private readonly PathIcon _fsIcon;
     private readonly Button _playPauseBtn;
+    private readonly PathIcon _playPauseIcon;
     private readonly Button _muteBtn;
+    private readonly PathIcon _muteIcon;
     private readonly Button _nextEpChip;
     private readonly Slider _seekSlider = new() { Minimum = 0, Maximum = 100 };
     private readonly Slider _volumeSlider = new() { Minimum = 0, Maximum = 100, Value = 100, Width = 105 };
-    private readonly TextBlock _posTxt = new() { Text = "00:00", Foreground = Brushes.White, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _posTxt = new() { Text = "00:00", Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _statsCenterTxt = new() { Text = "", Foreground = new SolidColorBrush(Color.Parse("#CBD5E1")), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _durTxt = new() { Text = "00:00", Foreground = Brushes.White, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _durTxt = new() { Text = "00:00", Foreground = new SolidColorBrush(Color.Parse("#E2E8F0")), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _volPctTxt = new() { Text = "100%", Foreground = new SolidColorBrush(Color.Parse("#E2E8F0")), FontSize = 12, Width = 36, VerticalAlignment = VerticalAlignment.Center };
 
-    // Always-visible overlays (buffering card, action pill toast, lock pill, next-episode countdown, in-HUD drawer)
     private readonly StackPanel _bufferingCenter = new() { IsVisible = false, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly ProgressBar _preloadProgress = new() { Minimum = 0, Maximum = 100, Height = 5, IsIndeterminate = true, Width = 240 };
     private readonly TextBlock _preloadInfoTxt = new() { Text = "Загрузка потока...", Foreground = Brushes.White, FontSize = 12, TextAlignment = TextAlignment.Center };
@@ -100,41 +128,42 @@ public sealed class PlayerHudWindow : Window
         _seekSlider.Classes.Add("player-seek");
 
         // ---- Top Transparent Bar ----
-        var backBtn = GlassIconButton("←", "Закрыть плеер (Esc)");
+        var backBtn = GlassIconButton(PathBack, "Закрыть плеер (Esc)", 18);
         backBtn.Click += (_, _) => ClosePlayerRequested?.Invoke();
 
-        _episodesBtn = GlassPillButton("📃 Серии");
+        _episodesBtn = GlassPillButton(PathPlaylist, "Серии", out _);
         _episodesBtn.IsVisible = false;
+        ToolTip.SetTip(_episodesBtn, "Список серий");
         _episodesBtn.Click += (_, _) => OpenEpisodesModal();
 
-        var audioBtn = GlassPillButton("🎧 Аудио");
+        var audioBtn = GlassPillButton(PathAudio, "Аудио", out _);
+        ToolTip.SetTip(audioBtn, "Выбор аудиодорожки");
         audioBtn.Click += (_, _) => OpenTracksModal(audioOnly: true);
 
-        var subBtn = GlassPillButton("💬 Субтитры");
+        var subBtn = GlassPillButton(PathSubtitles, "Субтитры", out _);
+        ToolTip.SetTip(subBtn, "Субтитры");
         subBtn.Click += (_, _) => OpenTracksModal(audioOnly: false);
 
-        _speedBtn = GlassPillButton("1.0x");
-        ToolTip.SetTip(_speedBtn, "Скорость воспроизведения");
+        _speedBtn = GlassPillButton(PathSpeed, "1.0x", out _speedLabel);
+        ToolTip.SetTip(_speedBtn, "Скорость и усиление звука");
         _speedBtn.Click += (_, _) => OpenSpeedAndBoostModal();
 
-        _boostBtn = GlassPillButton("+0 dB");
-        ToolTip.SetTip(_boostBtn, "Усиление звука");
-        _boostBtn.Click += (_, _) => OpenSpeedAndBoostModal();
-
-        _aspectBtn = GlassPillButton("Масштаб");
+        _aspectBtn = GlassPillButton(PathAspect, "Вписать", out _aspectLabel);
+        ToolTip.SetTip(_aspectBtn, "Соотношение сторон");
         _aspectBtn.Click += (_, _) => CycleAspectRequested?.Invoke();
 
-        var dlBtn = GlassIconButton("⬇", "Скачать в менеджер загрузок");
+        var dlBtn = GlassIconButton(PathDownload, "Скачать в менеджер загрузок", 17);
         dlBtn.Click += (_, _) => DownloadRequested?.Invoke();
 
-        var lockBtn = GlassIconButton("🔓", "Заблокировать кнопки");
+        var lockBtn = GlassIconButton(PathLockOpen, "Заблокировать управление", 17);
         lockBtn.Click += (_, _) => SetLocked(true);
 
-        var extBtn = GlassPillButton("↗ Внешний");
+        var extBtn = GlassPillButton(PathOpenInNew, "Внешний", out _);
         ToolTip.SetTip(extBtn, "Открыть во внешнем плеере (PotPlayer / VLC / MPC-HC)");
         extBtn.Click += (_, _) => OpenExternalPlayersModal();
 
-        _fsBtn = GlassIconButton("⛶", "Полный экран (F)");
+        _fsIcon = MakeIcon(PathFullscreen, 18);
+        _fsBtn = GlassIconButton(_fsIcon, "Полный экран (F)");
         _fsBtn.Click += (_, _) => FullscreenToggleRequested?.Invoke();
 
         var topLeft = new StackPanel
@@ -149,12 +178,12 @@ public sealed class PlayerHudWindow : Window
             Orientation = Orientation.Horizontal,
             Spacing = 6,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _episodesBtn, audioBtn, subBtn, _speedBtn, _boostBtn, _aspectBtn, dlBtn, lockBtn, extBtn, _fsBtn }
+            Children = { _episodesBtn, audioBtn, subBtn, _speedBtn, _aspectBtn, dlBtn, lockBtn, extBtn, _fsBtn }
         };
         var topBar = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            Margin = new Thickness(18, 14),
+            Margin = new Thickness(20, 16),
             VerticalAlignment = VerticalAlignment.Top
         };
         Grid.SetColumn(topLeft, 0);
@@ -162,56 +191,27 @@ public sealed class PlayerHudWindow : Window
         topBar.Children.Add(topLeft);
         topBar.Children.Add(topRight);
 
-        // ---- Center Transport Controls (Mobile Prism Player Signature Cluster!) ----
-        var rwBtn = new Button
-        {
-            Content = $"↺ {rewindSeconds}",
-            Width = 54,
-            Height = 54,
-            CornerRadius = new CornerRadius(27),
-            Padding = new Thickness(0),
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Background = new SolidColorBrush(Color.FromArgb(120, 0, 0, 0)),
-            Foreground = Brushes.White,
-            BorderBrush = new SolidColorBrush(Color.FromArgb(60, 255, 255, 255)),
-            BorderThickness = new Thickness(1),
-            FontWeight = FontWeight.SemiBold,
-            Focusable = false
-        };
+        // ---- Center Transport Controls ----
+        var rwBtn = CenterSeekButton(PathReplay, rewindSeconds, $"-{rewindSeconds} сек (←)");
         rwBtn.Click += (_, _) => SeekRelativeRequested?.Invoke(-rewindSeconds);
 
+        _playPauseIcon = MakeIcon(PathPause, 32, Brushes.Black);
         _playPauseBtn = new Button
         {
-            Content = "⏸",
+            Content = _playPauseIcon,
             Width = 72,
             Height = 72,
             CornerRadius = new CornerRadius(36),
             Padding = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
-            Classes = { "accent" },
-            FontSize = 26,
+            Classes = { "accent", "hud-play" },
             Focusable = false
         };
+        ToolTip.SetTip(_playPauseBtn, "Пауза / Воспроизведение (Пробел)");
         _playPauseBtn.Click += (_, _) => PlayPauseRequested?.Invoke();
 
-        var ffBtn = new Button
-        {
-            Content = $"{rewindSeconds} ↻",
-            Width = 54,
-            Height = 54,
-            CornerRadius = new CornerRadius(27),
-            Padding = new Thickness(0),
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Background = new SolidColorBrush(Color.FromArgb(120, 0, 0, 0)),
-            Foreground = Brushes.White,
-            BorderBrush = new SolidColorBrush(Color.FromArgb(60, 255, 255, 255)),
-            BorderThickness = new Thickness(1),
-            FontWeight = FontWeight.SemiBold,
-            Focusable = false
-        };
+        var ffBtn = CenterSeekButton(PathForward, rewindSeconds, $"+{rewindSeconds} сек (→)");
         ffBtn.Click += (_, _) => SeekRelativeRequested?.Invoke(rewindSeconds);
 
         var centerTransport = new StackPanel
@@ -223,11 +223,11 @@ public sealed class PlayerHudWindow : Window
             Children = { rwBtn, _playPauseBtn, ffBtn }
         };
 
-        // ---- Bottom Translucent Gradient Controls (Seekbar + Chips + Volume) ----
-        var skipChip = GlassPillButton("Пропустить +85с");
+        // ---- Bottom Translucent Gradient Controls ----
+        var skipChip = GlassPillButton(PathFastForward, "Пропустить +85с", out _);
         skipChip.Click += (_, _) => SeekRelativeRequested?.Invoke(85);
 
-        _nextEpChip = GlassPillButton("Следующая серия ⏭");
+        _nextEpChip = GlassPillButton(PathSkipNext, "Следующая серия", out _);
         _nextEpChip.IsVisible = false;
         _nextEpChip.Click += (_, _) => SwitchEpisodeRequested?.Invoke(1);
 
@@ -239,11 +239,13 @@ public sealed class PlayerHudWindow : Window
             Children = { skipChip, _nextEpChip }
         };
 
+        _muteIcon = MakeIcon(PathVolumeHigh, 18);
         _muteBtn = new Button
         {
-            Content = "🔊",
-            Width = 32,
-            Height = 32,
+            Content = _muteIcon,
+            Width = 34,
+            Height = 34,
+            CornerRadius = new CornerRadius(17),
             Padding = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
@@ -252,6 +254,7 @@ public sealed class PlayerHudWindow : Window
             Foreground = Brushes.White,
             Focusable = false
         };
+        ToolTip.SetTip(_muteBtn, "Звук (M)");
         _muteBtn.Click += (_, _) => MuteToggleRequested?.Invoke();
 
         _volumeSlider.ValueChanged += (_, e) =>
@@ -280,7 +283,13 @@ public sealed class PlayerHudWindow : Window
             Orientation = Orientation.Horizontal,
             Spacing = 6,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _posTxt, _statsCenterTxt }
+            Children =
+            {
+                _posTxt,
+                new TextBlock { Text = "/", Foreground = new SolidColorBrush(Color.Parse("#94A3B8")), FontSize = 12, VerticalAlignment = VerticalAlignment.Center },
+                _durTxt,
+                _statsCenterTxt
+            }
         };
         var rightVol = new StackPanel
         {
@@ -288,7 +297,7 @@ public sealed class PlayerHudWindow : Window
             Spacing = 6,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Right,
-            Children = { _muteBtn, _volumeSlider, _volPctTxt, new TextBlock { Text = "•", Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0) }, _durTxt }
+            Children = { _muteBtn, _volumeSlider, _volPctTxt }
         };
         var bottomRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         Grid.SetColumn(leftInfo, 0);
@@ -299,13 +308,13 @@ public sealed class PlayerHudWindow : Window
         var bottomStack = new StackPanel
         {
             Spacing = 4,
-            Margin = new Thickness(20, 0, 20, 16),
+            Margin = new Thickness(22, 0, 22, 18),
             VerticalAlignment = VerticalAlignment.Bottom,
             Children = { chipsRow, _seekSlider, bottomRow }
         };
 
-        // Translucent full-screen vignette scrim (matches Android PlayerScreen 0.45f overlay)
-        _backdropScrim = new Border
+        // Top & bottom edge gradients so the center of the movie remains crystal clear
+        var backdropScrim = new Border
         {
             Background = new LinearGradientBrush
             {
@@ -313,10 +322,11 @@ public sealed class PlayerHudWindow : Window
                 EndPoint = new RelativePoint(0.5, 1, RelativeUnit.Relative),
                 GradientStops =
                 {
-                    new GradientStop(Color.Parse("#A6000000"), 0.0),
-                    new GradientStop(Color.Parse("#54000000"), 0.25),
-                    new GradientStop(Color.Parse("#4A000000"), 0.72),
-                    new GradientStop(Color.Parse("#CC000000"), 1.0)
+                    new GradientStop(Color.Parse("#BF000000"), 0.0),
+                    new GradientStop(Color.Parse("#33000000"), 0.20),
+                    new GradientStop(Color.Parse("#00000000"), 0.50),
+                    new GradientStop(Color.Parse("#33000000"), 0.78),
+                    new GradientStop(Color.Parse("#D4000000"), 1.0)
                 }
             }
         };
@@ -327,17 +337,17 @@ public sealed class PlayerHudWindow : Window
             {
                 new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(220) }
             },
-            Children = { _backdropScrim, topBar, centerTransport, bottomStack }
+            Children = { backdropScrim, topBar, centerTransport, bottomStack }
         };
 
-        // ---- Always-visible Buffering & Telemetry Pill ----
+        // ---- Buffering & Telemetry Pill ----
         _bufferingCenter.Children.Add(new Border
         {
             CornerRadius = new CornerRadius(14),
-            Background = new SolidColorBrush(Color.FromArgb(190, 10, 12, 18)),
+            Background = new SolidColorBrush(Color.FromArgb(200, 12, 14, 20)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(45, 255, 255, 255)),
             BorderThickness = new Thickness(1),
-            Padding = new Thickness(18, 12),
+            Padding = new Thickness(20, 14),
             Child = new StackPanel
             {
                 Spacing = 8,
@@ -352,10 +362,10 @@ public sealed class PlayerHudWindow : Window
             IsVisible = false,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 74, 0, 0),
+            Margin = new Thickness(0, 76, 0, 0),
             Padding = new Thickness(16, 8),
             CornerRadius = new CornerRadius(18),
-            Background = new SolidColorBrush(Color.FromArgb(195, 12, 14, 20)),
+            Background = new SolidColorBrush(Color.FromArgb(205, 14, 16, 24)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(55, 255, 255, 255)),
             BorderThickness = new Thickness(1),
             Child = _feedbackTxt
@@ -364,11 +374,17 @@ public sealed class PlayerHudWindow : Window
         // ---- Locked Screen Unlock Pill ----
         var unlockBtn = new Button
         {
-            Content = "🔒  Разблокировать",
-            Background = new SolidColorBrush(Color.FromArgb(185, 12, 14, 20)),
-            Foreground = Brushes.White,
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { MakeIcon(PathLock, 16), new TextBlock { Text = "Разблокировать", VerticalAlignment = VerticalAlignment.Center, FontSize = 13, FontWeight = FontWeight.Medium } }
+            },
+            Classes = { "hud-glass" },
             CornerRadius = new CornerRadius(20),
-            Padding = new Thickness(16, 10)
+            Padding = new Thickness(16, 10),
+            Focusable = false
         };
         unlockBtn.Click += (_, _) => SetLocked(false);
         _lockedPill = new Border
@@ -381,9 +397,9 @@ public sealed class PlayerHudWindow : Window
         };
 
         // ---- Next Episode Auto-Countdown ----
-        var watchNowBtn = new Button { Content = "Смотреть сейчас", Classes = { "accent" } };
+        var watchNowBtn = new Button { Content = "Смотреть сейчас", Classes = { "accent" }, Focusable = false };
         watchNowBtn.Click += (_, _) => SwitchEpisodeRequested?.Invoke(1);
-        var cancelNextBtn = new Button { Content = "Отмена" };
+        var cancelNextBtn = new Button { Content = "Отмена", Classes = { "hud-glass" }, Focusable = false };
         cancelNextBtn.Click += (_, _) => _countdownCard!.IsVisible = false;
         _countdownCard = new Border
         {
@@ -392,7 +408,7 @@ public sealed class PlayerHudWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             CornerRadius = new CornerRadius(16),
             Padding = new Thickness(24, 18),
-            Background = new SolidColorBrush(Color.FromArgb(220, 14, 16, 24)),
+            Background = new SolidColorBrush(Color.FromArgb(225, 14, 16, 24)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(55, 255, 255, 255)),
             BorderThickness = new Thickness(1),
             Child = new StackPanel
@@ -407,8 +423,8 @@ public sealed class PlayerHudWindow : Window
             }
         };
 
-        // ---- In-HUD Translucent Glass Modal Drawer (Tracks / Subtitles / Episodes / Speed / External Players) ----
-        var closeModalBtn = GlassIconButton("✕", "Закрыть");
+        // ---- In-HUD Translucent Glass Modal Drawer ----
+        var closeModalBtn = GlassIconButton(PathClose, "Закрыть", 16);
         closeModalBtn.Click += (_, _) => CloseModal();
         var modalHeader = new DockPanel { LastChildFill = false };
         DockPanel.SetDock(_modalTitleTxt, Dock.Left);
@@ -428,7 +444,7 @@ public sealed class PlayerHudWindow : Window
             Padding = new Thickness(20),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            Background = new SolidColorBrush(Color.FromArgb(240, 16, 19, 28)),
+            Background = new SolidColorBrush(Color.FromArgb(242, 16, 19, 28)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(60, 255, 255, 255)),
             BorderThickness = new Thickness(1),
             Child = new Grid
@@ -437,7 +453,7 @@ public sealed class PlayerHudWindow : Window
                 Children = { modalHeader, modalScroll }
             }
         };
-        modalCard.PointerPressed += (_, e) => e.Handled = true; // Keep clicks inside card from closing
+        modalCard.PointerPressed += (_, e) => e.Handled = true;
 
         _modalBackdrop = new Border
         {
@@ -447,8 +463,8 @@ public sealed class PlayerHudWindow : Window
         };
         _modalBackdrop.PointerPressed += (_, _) => CloseModal();
 
-        // Invisible 1/255 alpha hit-target catches mouse movement, click, double-click, wheel anywhere over video!
-        var root = new Grid
+        // 1/255 alpha hit-target catches mouse movement, click, double-click, wheel over video
+        _root = new Grid
         {
             Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)),
             Children = { _hudContainer, _bufferingCenter, _feedbackPill, _lockedPill, _countdownCard, _modalBackdrop }
@@ -462,13 +478,13 @@ public sealed class PlayerHudWindow : Window
                 PlayPauseRequested?.Invoke();
         };
 
-        root.PointerMoved += (_, _) => WakeHud();
-        root.PointerPressed += (_, e) =>
+        _root.PointerMoved += (_, _) => WakeHud();
+        _root.PointerPressed += (_, e) =>
         {
             Focus();
             WakeHud();
             if (_isModalOpen) return;
-            if (!e.GetCurrentPoint(root).Properties.IsLeftButtonPressed) return;
+            if (!e.GetCurrentPoint(_root).Properties.IsLeftButtonPressed) return;
             if (e.ClickCount >= 2)
             {
                 _singleClickTimer.Stop();
@@ -480,14 +496,14 @@ public sealed class PlayerHudWindow : Window
                 _singleClickTimer.Start();
             }
         };
-        root.PointerWheelChanged += (_, e) =>
+        _root.PointerWheelChanged += (_, e) =>
         {
             _volumeSlider.Value = Math.Clamp(_volumeSlider.Value + e.Delta.Y * 5, 0, 100);
-            ShowFeedback($"🔊 Громкость {(int)_volumeSlider.Value}%");
+            ShowFeedback($"Громкость {(int)_volumeSlider.Value}%");
             WakeHud();
         };
 
-        Content = root;
+        Content = _root;
 
         KeyDown += (_, e) =>
         {
@@ -501,13 +517,11 @@ public sealed class PlayerHudWindow : Window
             ForwardKeyDown?.Invoke(e);
         };
 
-        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.8) };
+        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.4) };
         _autoHideTimer.Tick += (_, _) =>
         {
             if (!_isDraggingSeek && !_isModalOpen)
-            {
                 SetHudVisible(false);
-            }
             _autoHideTimer.Stop();
         };
         _feedbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
@@ -553,8 +567,8 @@ public sealed class PlayerHudWindow : Window
 
     public void UpdatePlaybackState(double pos, double dur, bool paused, bool buffering, long seekCooldownUntilMs, TorrServerLiveStats? stats, bool fullscreen)
     {
-        _playPauseBtn.Content = paused ? "▶" : "⏸";
-        _fsBtn.Content = fullscreen ? "🗗" : "⛶";
+        _playPauseIcon.Data = StreamGeometry.Parse(paused ? PathPlay : PathPause);
+        _fsIcon.Data = StreamGeometry.Parse(fullscreen ? PathFullscreenExit : PathFullscreen);
         ToolTip.SetTip(_fsBtn, fullscreen ? "Выйти из полного экрана (F)" : "Полный экран (F)");
 
         if (dur > 0)
@@ -576,7 +590,6 @@ public sealed class PlayerHudWindow : Window
             }
         }
 
-        // Buffering & live TorrServer progress card
         _bufferingCenter.IsVisible = buffering;
         if (buffering)
         {
@@ -586,12 +599,12 @@ public sealed class PlayerHudWindow : Window
                 {
                     _preloadProgress.IsIndeterminate = false;
                     _preloadProgress.Value = stats.PreloadPercent;
-                    _preloadInfoTxt.Text = $"Буферизация {stats.PreloadPercent}% • {TorrentTitleParser.FormatBytes(stats.PreloadedBytes)} / {TorrentTitleParser.FormatBytes(stats.PreloadSize)} • ↓ {TorrentTitleParser.FormatBytes(stats.DownloadSpeedBytesPerSec)}/с • Пиры {stats.ActivePeers}/{stats.TotalPeers}";
+                    _preloadInfoTxt.Text = $"Буферизация {stats.PreloadPercent}% • {TorrentTitleParser.FormatBytes(stats.PreloadedBytes)} / {TorrentTitleParser.FormatBytes(stats.PreloadSize)} • {TorrentTitleParser.FormatBytes(stats.DownloadSpeedBytesPerSec)}/с • Пиры {stats.ActivePeers}/{stats.TotalPeers}";
                 }
                 else
                 {
                     _preloadProgress.IsIndeterminate = true;
-                    _preloadInfoTxt.Text = $"Открытие потока... ↓ {TorrentTitleParser.FormatBytes(stats.DownloadSpeedBytesPerSec)}/с • Пиры {stats.ActivePeers}/{stats.TotalPeers}";
+                    _preloadInfoTxt.Text = $"Открытие потока... {TorrentTitleParser.FormatBytes(stats.DownloadSpeedBytesPerSec)}/с • Пиры {stats.ActivePeers}/{stats.TotalPeers}";
                 }
             }
             else
@@ -603,7 +616,7 @@ public sealed class PlayerHudWindow : Window
 
         if (stats is not null && (stats.DownloadSpeedBytesPerSec > 0 || stats.ActivePeers > 0))
         {
-            _statsCenterTxt.Text = $" • ↓ {TorrentTitleParser.FormatBytes(stats.DownloadSpeedBytesPerSec)}/с • Пиры {stats.ActivePeers}/{stats.TotalPeers}";
+            _statsCenterTxt.Text = $" • {TorrentTitleParser.FormatBytes(stats.DownloadSpeedBytesPerSec)}/с • Пиры {stats.ActivePeers}/{stats.TotalPeers}";
         }
         else
         {
@@ -615,16 +628,15 @@ public sealed class PlayerHudWindow : Window
 
     public void UpdateEffectLabels(double speed, float boostDb, int aspectMode)
     {
-        _speedBtn.Content = $"⚡ {speed:0.##}x";
-        _boostBtn.Content = boostDb > 0.1f ? $"🔊 +{boostDb:0} dB" : "🔊 +0 dB";
-        _aspectBtn.Content = AspectLabels[aspectMode % AspectLabels.Length];
+        _speedLabel.Text = boostDb > 0.1f ? $"{speed:0.##}x • +{boostDb:0} dB" : $"{speed:0.##}x";
+        _aspectLabel.Text = AspectLabels[aspectMode % AspectLabels.Length];
     }
 
     public void SetVolumeVisual(int vol, bool muted)
     {
         _volumeSlider.Value = Math.Clamp(vol, 0, 100);
         _volPctTxt.Text = $"{(int)_volumeSlider.Value}%";
-        _muteBtn.Content = muted ? "🔇" : "🔊";
+        _muteIcon.Data = StreamGeometry.Parse(muted || vol == 0 ? PathVolumeMute : PathVolumeHigh);
     }
 
     public void ShowFeedback(string text)
@@ -647,6 +659,7 @@ public sealed class PlayerHudWindow : Window
     private void SetHudVisible(bool visible)
     {
         _hudVisible = visible;
+        Cursor = visible ? Cursor.Default : new Cursor(StandardCursorType.None);
         if (_isLocked)
         {
             _hudContainer.Opacity = 0;
@@ -671,6 +684,7 @@ public sealed class PlayerHudWindow : Window
     {
         _isModalOpen = true;
         _autoHideTimer.Stop();
+        Cursor = Cursor.Default;
         _modalTitleTxt.Text = title;
         _modalBody.Children.Clear();
         buildBody(_modalBody);
@@ -695,8 +709,8 @@ public sealed class PlayerHudWindow : Window
                 if (list.Count == 0) body.Children.Add(new TextBlock { Text = "Нет доступных аудиодорожек", Foreground = Brushes.Gray });
                 foreach (var a in list)
                 {
-                    var label = $"{(a.Selected ? "✓  " : "")}#{a.Id} {(string.IsNullOrWhiteSpace(a.Title) ? "Дорожка" : a.Title)} [{a.Lang} {a.Codec}]";
-                    var b = ModalItemButton(label, a.Selected);
+                    var label = $"#{a.Id} {(string.IsNullOrWhiteSpace(a.Title) ? "Дорожка" : a.Title)} [{a.Lang} {a.Codec}]";
+                    var b = ModalItemButton(label, a.Selected, a.Selected ? PathCheck : null);
                     var id = a.Id;
                     b.Click += (_, _) => { SetAudioTrackRequested?.Invoke(id); CloseModal(); };
                     body.Children.Add(b);
@@ -704,20 +718,34 @@ public sealed class PlayerHudWindow : Window
             }
             else
             {
-                var offBtn = ModalItemButton("Отключить субтитры", tracks.Where(t => t.Type == "sub").All(t => !t.Selected));
+                var allOff = tracks.Where(t => t.Type == "sub").All(t => !t.Selected);
+                var offBtn = ModalItemButton("Отключить субтитры", allOff, allOff ? PathCheck : null);
                 offBtn.Click += (_, _) => { SetSubtitleTrackRequested?.Invoke(0); CloseModal(); };
                 body.Children.Add(offBtn);
 
                 foreach (var s in tracks.Where(t => t.Type == "sub"))
                 {
-                    var label = $"{(s.Selected ? "✓  " : "")}#{s.Id} {(string.IsNullOrWhiteSpace(s.Title) ? "Субтитры" : s.Title)} [{s.Lang} {s.Codec}]";
-                    var b = ModalItemButton(label, s.Selected);
+                    var label = $"#{s.Id} {(string.IsNullOrWhiteSpace(s.Title) ? "Субтитры" : s.Title)} [{s.Lang} {s.Codec}]";
+                    var b = ModalItemButton(label, s.Selected, s.Selected ? PathCheck : null);
                     var id = s.Id;
                     b.Click += (_, _) => { SetSubtitleTrackRequested?.Invoke(id); CloseModal(); };
                     body.Children.Add(b);
                 }
 
-                var pickSubBtn = new Button { Content = "📂 Загрузить файл (.srt / .ass / .vtt)...", HorizontalAlignment = HorizontalAlignment.Stretch, Classes = { "accent" }, Margin = new Thickness(0, 6, 0, 0) };
+                var pickSubBtn = new Button
+                {
+                    Content = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 8,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Children = { MakeIcon(PathFolder, 16, Brushes.Black), new TextBlock { Text = "Загрузить файл (.srt / .ass / .vtt)...", VerticalAlignment = VerticalAlignment.Center } }
+                    },
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Classes = { "accent" },
+                    Margin = new Thickness(0, 6, 0, 0),
+                    Focusable = false
+                };
                 pickSubBtn.Click += async (_, _) =>
                 {
                     CloseModal();
@@ -738,7 +766,7 @@ public sealed class PlayerHudWindow : Window
             var spWrap = new WrapPanel();
             foreach (var sp in new[] { 0.5, 0.75, 1.0, 1.25, 1.5, 2.0 })
             {
-                var b = new Button { Content = $"{sp:0.##}x", Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(12, 6) };
+                var b = new Button { Content = $"{sp:0.##}x", Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(12, 6), Focusable = false };
                 if (Math.Abs(curSpeed - sp) < 0.01) b.Classes.Add("accent");
                 var val = sp;
                 b.Click += (_, _) => { SetSpeedRequested?.Invoke(val); CloseModal(); };
@@ -751,7 +779,7 @@ public sealed class PlayerHudWindow : Window
             var bsWrap = new WrapPanel();
             foreach (var (db, lbl) in new[] { (0f, "Выкл"), (3f, "+3 dB"), (6f, "+6 dB"), (9f, "+9 dB"), (12f, "+12 dB") })
             {
-                var b = new Button { Content = lbl, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(12, 6) };
+                var b = new Button { Content = lbl, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(12, 6), Focusable = false };
                 if (Math.Abs(curBoost - db) < 0.1f) b.Classes.Add("accent");
                 var val = db;
                 b.Click += (_, _) => { SetBoostRequested?.Invoke(val); CloseModal(); };
@@ -774,7 +802,7 @@ public sealed class PlayerHudWindow : Window
                 var ep = queue.Items[i];
                 var active = idx == queue.CurrentIndex;
                 var prefix = ep.Season > 0 && ep.Episode > 0 ? $"S{ep.Season:00}E{ep.Episode:00} • " : $"#{i + 1} • ";
-                var b = ModalItemButton($"{(active ? "▶ " : "")}{prefix}{ep.Title}", active);
+                var b = ModalItemButton($"{prefix}{ep.Title}", active, active ? PathPlay : null);
                 b.Click += (_, _) =>
                 {
                     SwitchEpisodeRequested?.Invoke(idx - queue.CurrentIndex);
@@ -803,16 +831,29 @@ public sealed class PlayerHudWindow : Window
             foreach (var p in detected)
             {
                 var path = p.ExePath;
-                var b = ModalItemButton($"▶  {p.Name}", false);
+                var b = ModalItemButton(p.Name, false, PathPlay);
                 b.Click += (_, _) => { CloseModal(); OpenExternalRequested?.Invoke(path); };
                 body.Children.Add(b);
             }
 
-            var winDefaultBtn = ModalItemButton("↗  Открыть по умолчанию в Windows", false);
+            var winDefaultBtn = ModalItemButton("Открыть по умолчанию в Windows", false, PathOpenInNew);
             winDefaultBtn.Click += (_, _) => { CloseModal(); OpenExternalRequested?.Invoke(null); };
             body.Children.Add(winDefaultBtn);
 
-            var browseBtn = new Button { Content = "📂 Выбрать другой .exe плеер...", HorizontalAlignment = HorizontalAlignment.Stretch, Classes = { "accent" }, Margin = new Thickness(0, 6, 0, 0) };
+            var browseBtn = new Button
+            {
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Children = { MakeIcon(PathFolder, 16, Brushes.Black), new TextBlock { Text = "Выбрать другой .exe плеер...", VerticalAlignment = VerticalAlignment.Center } }
+                },
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Classes = { "accent" },
+                Margin = new Thickness(0, 6, 0, 0),
+                Focusable = false
+            };
             browseBtn.Click += async (_, _) =>
             {
                 CloseModal();
@@ -833,53 +874,115 @@ public sealed class PlayerHudWindow : Window
             if (ext is ".srt" or ".ass" or ".ssa" or ".vtt")
             {
                 AddSubtitleFileRequested?.Invoke(f.Path.LocalPath);
-                ShowFeedback($"💬 Субтитры: {f.Name}");
+                ShowFeedback($"Субтитры: {f.Name}");
                 break;
             }
         }
     }
 
-    private static Button GlassIconButton(string text, string tip)
+    private static PathIcon MakeIcon(string pathData, double size, IBrush? brush = null) => new()
+    {
+        Data = StreamGeometry.Parse(pathData),
+        Width = size,
+        Height = size,
+        Foreground = brush ?? Brushes.White,
+        VerticalAlignment = VerticalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Center
+    };
+
+    private static Button GlassIconButton(string pathData, string tip, double iconSize = 18) =>
+        GlassIconButton(MakeIcon(pathData, iconSize), tip);
+
+    private static Button GlassIconButton(Control icon, string tip)
     {
         var b = new Button
         {
-            Content = text,
+            Content = icon,
             Width = 36,
             Height = 36,
             CornerRadius = new CornerRadius(18),
             Padding = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
-            Background = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)),
-            Foreground = Brushes.White,
-            BorderBrush = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
-            BorderThickness = new Thickness(1),
+            Classes = { "hud-glass" },
             Focusable = false
         };
         ToolTip.SetTip(b, tip);
         return b;
     }
 
-    private static Button GlassPillButton(string text) => new()
+    private static Button GlassPillButton(string pathData, string text, out TextBlock label)
     {
-        Content = text,
-        Height = 34,
-        CornerRadius = new CornerRadius(17),
-        Padding = new Thickness(12, 0),
-        VerticalContentAlignment = VerticalAlignment.Center,
-        Background = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)),
-        Foreground = Brushes.White,
-        BorderBrush = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
-        BorderThickness = new Thickness(1),
-        FontSize = 12,
-        Focusable = false
-    };
+        label = new TextBlock
+        {
+            Text = text,
+            FontSize = 12,
+            FontWeight = FontWeight.Medium,
+            Foreground = Brushes.White,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        return new Button
+        {
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { MakeIcon(pathData, 15), label }
+            },
+            Height = 34,
+            CornerRadius = new CornerRadius(17),
+            Padding = new Thickness(12, 0),
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Classes = { "hud-glass" },
+            Focusable = false
+        };
+    }
 
-    private static Button ModalItemButton(string text, bool selected)
+    private static Button CenterSeekButton(string pathData, int seconds, string tip)
     {
         var b = new Button
         {
-            Content = text,
+            Content = new StackPanel
+            {
+                Spacing = 1,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    MakeIcon(pathData, 22),
+                    new TextBlock { Text = $"{seconds}", FontSize = 10, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center }
+                }
+            },
+            Width = 54,
+            Height = 54,
+            CornerRadius = new CornerRadius(27),
+            Padding = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Classes = { "hud-glass" },
+            Focusable = false
+        };
+        ToolTip.SetTip(b, tip);
+        return b;
+    }
+
+    private static Button ModalItemButton(string text, bool selected, string? iconPath)
+    {
+        var iconBrush = selected ? Brushes.Black : Brushes.White;
+        Control content = string.IsNullOrWhiteSpace(iconPath)
+            ? new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center }
+            : new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 10,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { MakeIcon(iconPath, 15, iconBrush), new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center } }
+            };
+
+        var b = new Button
+        {
+            Content = content,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(14, 10),

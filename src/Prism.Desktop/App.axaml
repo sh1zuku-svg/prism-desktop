@@ -28,7 +28,41 @@
     </Style>
 
     <Style Selector="Slider.player-seek /template/ Track">
-      <Setter Property="Height" Value="6" />
+      <Setter Property="Height" Value="5" />
+    </Style>
+
+    <Style Selector="Button.hud-glass">
+      <Setter Property="Background" Value="#5C000000" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="BorderBrush" Value="#2EFFFFFF" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.12" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.hud-glass:pointerover">
+      <Setter Property="Background" Value="#991A1E28" />
+      <Setter Property="BorderBrush" Value="#66FFFFFF" />
+    </Style>
+    <Style Selector="Button.hud-glass:pressed">
+      <Setter Property="RenderTransform" Value="scale(0.95)" />
+    </Style>
+
+    <Style Selector="Button.hud-play">
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.hud-play:pointerover">
+      <Setter Property="RenderTransform" Value="scale(1.06)" />
+    </Style>
+    <Style Selector="Button.hud-play:pressed">
+      <Setter Property="RenderTransform" Value="scale(0.94)" />
     </Style>
   </Application.Styles>
 </Application>

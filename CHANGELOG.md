@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.0.4 — Clean Vector Player UI & Pure Fullscreen
+
+### English
+- **Complete Player HUD Rework (Vector Icons, Zero Emoji):**
+  - Replaced all emoji and Unicode text glyphs in the player overlay with crisp vector `PathIcon` controls, hover/press animations, and clean translucent edge gradients that keep the center of the picture unobstructed.
+  - Added automatic mouse cursor hiding when the HUD fades out during playback.
+- **Pure Fullscreen Mode:**
+  - Fixed `MainWindow` root grid row sizing (`Auto,*`) and `AppWindow` `Maximized` → `FullScreen` transition so the app title bar, TorrServer status pill, and window caption buttons (`- □ ×`) completely disappear in fullscreen, leaving only the video on screen.
+
+### Українська
+- **Повна переробка інтерфейсу плеєра (векторні іконки без емодзі):**
+  - Усі емодзі та текстові символи в плеєрі замінено на чіткі векторні `PathIcon`-кнопки з плавною анімацією наведення та чистим напівпрозорим градієнтом лише по краях екрана.
+  - Додано автоматичне приховування курсора миші разом із панеллю керування.
+- **Справжній повноекранний режим без зайвих елементів:**
+  - Виправлено розмітку вікна та перехід із розгорнутого стану у повний екран: заголовок програми, індикатор TorrServer та системні кнопки вікна повністю приховуються, залишаючи на екрані лише фільм.
+
+### Русский
+- **Полная переработка кнопок и интерфейса плеера (векторные иконки без эмодзи):**
+  - Все эмодзи и текстовые символы в плеере заменены на аккуратные векторные `PathIcon`-кнопки с плавной анимацией наведения и прозрачным градиентом только по краям, не затемняющим центр фильма.
+  - Добавлено автоматическое скрытие курсора мыши при скрытии панели управления.
+- **Чистый полноэкранный режим (на экране только фильм):**
+  - Исправлена разметка главного окна и переход из развёрнутого состояния в полноэкранный режим: верхняя панель заголовка, плашка TorrServer и системные кнопки окна полностью скрываются — в фуллскрине остаётся только видео.
+
 ## v1.0.3 — Transparent Mobile-Style Player HUD, Fullscreen Fix & External Players
 
 ### English

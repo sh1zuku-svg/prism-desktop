@@ -199,31 +199,31 @@ public sealed class PlayerView : UserControl, IDisposable
         _hud.SetAudioTrackRequested += id =>
         {
             _mpv.SetAudioTrack(id);
-            _hud?.ShowFeedback($"🎧 Аудиодорожка #{id}");
+            _hud?.ShowFeedback($"Аудиодорожка #{id}");
         };
         _hud.SetSubtitleTrackRequested += id =>
         {
             _mpv.SetSubtitleTrack(id);
-            _hud?.ShowFeedback(id <= 0 ? "💬 Субтитры выкл" : $"💬 Субтитры #{id}");
+            _hud?.ShowFeedback(id <= 0 ? "Субтитры выкл" : $"Субтитры #{id}");
         };
         _hud.AddSubtitleFileRequested += path =>
         {
             _mpv.AddExternalSubtitle(path);
-            _hud?.ShowFeedback($"💬 Загружены субтитры: {Path.GetFileName(path)}");
+            _hud?.ShowFeedback($"Загружены субтитры: {Path.GetFileName(path)}");
         };
         _hud.SetSpeedRequested += spd =>
         {
             _speed = spd;
             _mpv.SetSpeed(spd);
             _hud?.UpdateEffectLabels(_speed, _boostDb, _aspectMode);
-            _hud?.ShowFeedback($"⚡ Скорость {spd:0.##}x");
+            _hud?.ShowFeedback($"Скорость {spd:0.##}x");
         };
         _hud.SetBoostRequested += db =>
         {
             _boostDb = db;
             _mpv.SetAudioBoostDb(db);
             _hud?.UpdateEffectLabels(_speed, _boostDb, _aspectMode);
-            _hud?.ShowFeedback(db <= 0.1f ? "🔊 Усиление выкл" : $"🔊 Усиление +{db:0} dB");
+            _hud?.ShowFeedback(db <= 0.1f ? "Усиление выкл" : $"Усиление +{db:0} dB");
         };
         _hud.CycleAspectRequested += () =>
         {
@@ -247,7 +247,7 @@ public sealed class PlayerView : UserControl, IDisposable
                 PosterPath: _queue.PosterPath,
                 TorrHash: _queue.TorrHash,
                 TorrFileId: cur.FileIndex));
-            _hud?.ShowFeedback($"⬇ Добавлено в загрузки: {cur.Title}");
+            _hud?.ShowFeedback($"Добавлено в загрузки: {cur.Title}");
         };
         _hud.OpenExternalRequested += exe => LaunchExternal(exe);
         _hud.ForwardKeyDown += ke => OnPlayerKeyDown(this, ke);
@@ -320,7 +320,7 @@ public sealed class PlayerView : UserControl, IDisposable
         {
             _mpv.SeekRelative(seconds);
             var sign = seconds >= 0 ? "+" : "";
-            _hud?.ShowFeedback($"{(seconds >= 0 ? "⏩" : "⏪")} {sign}{(int)seconds}с");
+            _hud?.ShowFeedback($"{sign}{(int)seconds}с");
         }
         else
         {
@@ -445,7 +445,7 @@ public sealed class PlayerView : UserControl, IDisposable
         _isMuted = !_isMuted;
         _mpv.SetMute(_isMuted);
         _hud?.SetVolumeVisual(_volume, _isMuted);
-        _hud?.ShowFeedback(_isMuted ? "🔇 Звук выкл" : $"🔊 Громкость {_volume}%");
+        _hud?.ShowFeedback(_isMuted ? "Звук выкл" : $"Громкость {_volume}%");
     }
 
     private void OnPlayerKeyDown(object? sender, KeyEventArgs e)
@@ -461,14 +461,14 @@ public sealed class PlayerView : UserControl, IDisposable
                 _volume = Math.Min(100, _volume + 5);
                 _mpv.SetVolume(_volume);
                 _hud?.SetVolumeVisual(_volume, _isMuted);
-                _hud?.ShowFeedback($"🔊 Громкость {_volume}%");
+                _hud?.ShowFeedback($"Громкость {_volume}%");
                 e.Handled = true;
                 break;
             case Key.Down:
                 _volume = Math.Max(0, _volume - 5);
                 _mpv.SetVolume(_volume);
                 _hud?.SetVolumeVisual(_volume, _isMuted);
-                _hud?.ShowFeedback($"🔊 Громкость {_volume}%");
+                _hud?.ShowFeedback($"Громкость {_volume}%");
                 e.Handled = true;
                 break;
             case Key.M: ToggleMute(); e.Handled = true; break;
@@ -478,14 +478,14 @@ public sealed class PlayerView : UserControl, IDisposable
                 _speed = Math.Max(0.25, Math.Round(_speed - 0.25, 2));
                 _mpv.SetSpeed(_speed);
                 _hud?.UpdateEffectLabels(_speed, _boostDb, _aspectMode);
-                _hud?.ShowFeedback($"⚡ Скорость {_speed:0.##}x");
+                _hud?.ShowFeedback($"Скорость {_speed:0.##}x");
                 e.Handled = true;
                 break;
             case Key.OemCloseBrackets:
                 _speed = Math.Min(3.0, Math.Round(_speed + 0.25, 2));
                 _mpv.SetSpeed(_speed);
                 _hud?.UpdateEffectLabels(_speed, _boostDb, _aspectMode);
-                _hud?.ShowFeedback($"⚡ Скорость {_speed:0.##}x");
+                _hud?.ShowFeedback($"Скорость {_speed:0.##}x");
                 e.Handled = true;
                 break;
             case Key.N: SwitchToEpisode(_queue.CurrentIndex + 1); e.Handled = true; break;
@@ -503,6 +503,7 @@ public sealed class PlayerView : UserControl, IDisposable
         _onToggleFullscreen(_isFullscreen);
         _hud?.WakeHud();
         Dispatcher.UIThread.Post(SyncHudBounds, DispatcherPriority.Render);
+        Dispatcher.UIThread.Post(SyncHudBounds, DispatcherPriority.Background);
     }
 
     private void LaunchExternal(string? explicitExePath)
@@ -511,7 +512,7 @@ public sealed class PlayerView : UserControl, IDisposable
         var path = explicitExePath ?? _container.SettingsRepo.CurrentSettings.ExternalPlayerPath;
         if (ExternalPlayerService.Launch(_activeUrl, _activeTitle, path))
         {
-            _hud?.ShowFeedback("↗ Запущено во внешнем плеере");
+            _hud?.ShowFeedback("Запущено во внешнем плеере");
         }
         else
         {
