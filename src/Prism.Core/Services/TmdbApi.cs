@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Prism.Core.Data;
+using Prism.Core.I18n;
 using Prism.Core.Models;
 
 namespace Prism.Core.Services;
@@ -10,21 +11,47 @@ public sealed partial class TmdbApi
 {
     public const string ApiKey = "4ef0d7355d9ffb5151e987764708ce96";
 
-    public static readonly IReadOnlyList<GenreInfo> MovieGenres = new GenreInfo[]
+    public static IReadOnlyList<GenreInfo> MovieGenres => new GenreInfo[]
     {
-        new(28, "Боевик"), new(12, "Приключения"), new(16, "Мультфильм"), new(35, "Комедия"),
-        new(80, "Криминал"), new(99, "Документальный"), new(18, "Драма"), new(10751, "Семейный"),
-        new(14, "Фэнтези"), new(36, "История"), new(27, "Ужасы"), new(10402, "Музыка"),
-        new(9648, "Детектив"), new(10749, "Мелодрама"), new(878, "Фантастика"), new(10770, "ТВ-фильм"),
-        new(53, "Триллер"), new(10752, "Военный"), new(37, "Вестерн")
+        new(28, L10n.T("Боевик", "Бойовик", "Action")),
+        new(12, L10n.T("Приключения", "Пригоди", "Adventure")),
+        new(16, L10n.T("Мультфильм", "Мультфільм", "Animation")),
+        new(35, L10n.T("Комедия", "Комедія", "Comedy")),
+        new(80, L10n.T("Криминал", "Кримінал", "Crime")),
+        new(99, L10n.T("Документальный", "Документальний", "Documentary")),
+        new(18, L10n.T("Драма", "Драма", "Drama")),
+        new(10751, L10n.T("Семейный", "Сімейний", "Family")),
+        new(14, L10n.T("Фэнтези", "Фентезі", "Fantasy")),
+        new(36, L10n.T("История", "Історія", "History")),
+        new(27, L10n.T("Ужасы", "Жахи", "Horror")),
+        new(10402, L10n.T("Музыка", "Музика", "Music")),
+        new(9648, L10n.T("Детектив", "Детектив", "Mystery")),
+        new(10749, L10n.T("Мелодрама", "Мелодрама", "Romance")),
+        new(878, L10n.T("Фантастика", "Фантастика", "Sci-Fi")),
+        new(10770, L10n.T("ТВ-фильм", "ТБ-фільм", "TV Movie")),
+        new(53, L10n.T("Триллер", "Триллер", "Thriller")),
+        new(10752, L10n.T("Военный", "Військовий", "War")),
+        new(37, L10n.T("Вестерн", "Вестерн", "Western"))
     };
 
-    public static readonly IReadOnlyList<GenreInfo> TvGenres = new GenreInfo[]
+    public static IReadOnlyList<GenreInfo> TvGenres => new GenreInfo[]
     {
-        new(10759, "Боевик и Приключения"), new(16, "Мультфильм"), new(35, "Комедия"), new(80, "Криминал"),
-        new(99, "Документальный"), new(18, "Драма"), new(10751, "Семейный"), new(10762, "Детский"),
-        new(9648, "Детектив"), new(10763, "Новости"), new(10764, "Реалити-шоу"), new(10765, "Фантастика и Фэнтези"),
-        new(10766, "Мыльная опера"), new(10767, "Ток-шоу"), new(10768, "Война и Политика"), new(37, "Вестерн")
+        new(10759, L10n.T("Боевик и Приключения", "Бойовик і Пригоди", "Action & Adventure")),
+        new(16, L10n.T("Мультфильм", "Мультфільм", "Animation")),
+        new(35, L10n.T("Комедия", "Комедія", "Comedy")),
+        new(80, L10n.T("Криминал", "Кримінал", "Crime")),
+        new(99, L10n.T("Документальный", "Документальний", "Documentary")),
+        new(18, L10n.T("Драма", "Драма", "Drama")),
+        new(10751, L10n.T("Семейный", "Сімейний", "Family")),
+        new(10762, L10n.T("Детский", "Дитячий", "Kids")),
+        new(9648, L10n.T("Детектив", "Детектив", "Mystery")),
+        new(10763, L10n.T("Новости", "Новини", "News")),
+        new(10764, L10n.T("Реалити-шоу", "Реаліті-шоу", "Reality")),
+        new(10765, L10n.T("Фантастика и Фэнтези", "Фантастика та Фентезі", "Sci-Fi & Fantasy")),
+        new(10766, L10n.T("Мыльная опера", "Мильна опера", "Soap")),
+        new(10767, L10n.T("Ток-шоу", "Ток-шоу", "Talk")),
+        new(10768, L10n.T("Война и Политика", "Війна і Політика", "War & Politics")),
+        new(37, L10n.T("Вестерн", "Вестерн", "Western"))
     };
 
     private static readonly string[] TitleFilterWords =
@@ -101,22 +128,22 @@ public sealed partial class TmdbApi
 
         var specs = new List<(string Id, string Title, string Path, MediaType Type, bool IsWide)>
         {
-            ("now_playing", "Сейчас смотрят", nowPlayingPath, MediaType.Movie, false),
-            ("trending_day", "Тренды дня", "trending/movie/day", MediaType.Movie, false),
-            ("trending_week", "В тренде за неделю", "trending/movie/week", MediaType.Movie, false),
-            ("upcoming", "Скоро в кино", "movie/upcoming", MediaType.Movie, true),
-            ("popular_movie", "Популярные фильмы", "movie/popular", MediaType.Movie, false),
-            ("trending_tv", "Популярные сериалы", "trending/tv/week", MediaType.Tv, false),
-            ("top_movie", "Топ фильмов", "movie/top_rated", MediaType.Movie, false),
-            ("top_tv", "Топ сериалов", "tv/top_rated", MediaType.Tv, false)
+            ("now_playing", L10n.T("Сейчас смотрят", "Зараз дивляться", "Now Playing"), nowPlayingPath, MediaType.Movie, false),
+            ("trending_day", L10n.T("Тренды дня", "Тренди дня", "Trending Today"), "trending/movie/day", MediaType.Movie, false),
+            ("trending_week", L10n.T("В тренде за неделю", "У тренді за тиждень", "Trending This Week"), "trending/movie/week", MediaType.Movie, false),
+            ("upcoming", L10n.T("Скоро в кино", "Скоро в кіно", "Upcoming"), "movie/upcoming", MediaType.Movie, true),
+            ("popular_movie", L10n.T("Популярные фильмы", "Популярні фільми", "Popular Movies"), "movie/popular", MediaType.Movie, false),
+            ("trending_tv", L10n.T("Популярные сериалы", "Популярні серіали", "Popular Series"), "trending/tv/week", MediaType.Tv, false),
+            ("top_movie", L10n.T("Топ фильмов", "Топ фільмів", "Top Rated Movies"), "movie/top_rated", MediaType.Movie, false),
+            ("top_tv", L10n.T("Топ сериалов", "Топ серіалів", "Top Rated Series"), "tv/top_rated", MediaType.Tv, false)
         };
 
         if (!isChildProfile)
         {
-            specs.Add(("action", "Боевики", "discover/movie?with_genres=28", MediaType.Movie, false));
-            specs.Add(("comedy", "Комедии", "discover/movie?with_genres=35", MediaType.Movie, false));
-            specs.Add(("scifi", "Фантастика", "discover/movie?with_genres=878", MediaType.Movie, false));
-            specs.Add(("space", "Космос", "discover/movie?with_keywords=9882", MediaType.Movie, false));
+            specs.Add(("action", L10n.T("Боевики", "Бойовики", "Action"), "discover/movie?with_genres=28", MediaType.Movie, false));
+            specs.Add(("comedy", L10n.T("Комедии", "Комедії", "Comedy"), "discover/movie?with_genres=35", MediaType.Movie, false));
+            specs.Add(("scifi", L10n.T("Фантастика", "Фантастика", "Sci-Fi"), "discover/movie?with_genres=878", MediaType.Movie, false));
+            specs.Add(("space", L10n.T("Космос", "Космос", "Space"), "discover/movie?with_keywords=9882", MediaType.Movie, false));
         }
 
         var tasks = specs.Select(async sp =>
@@ -150,11 +177,11 @@ public sealed partial class TmdbApi
 
         var specs = new (string Id, string Title, string Path)[]
         {
-            ($"{category}_pop", "Популярное", $"discover/{baseType}?sort_by=popularity.desc{extra}"),
-            ($"{category}_y0", $"Новинки {y}", $"discover/{baseType}?{yearField}={y}&sort_by=popularity.desc{extra}"),
-            ($"{category}_y1", $"Лучшее за {y - 1}", $"discover/{baseType}?{yearField}={y - 1}&sort_by=popularity.desc{extra}"),
-            ($"{category}_high", "Высокий рейтинг (8+)", $"discover/{baseType}?{dateField}.lte={y - 2}-12-31&{dateField}.gte={y - 7}-01-01&vote_average.gte=8&vote_average.lte=9&vote_count.gte=100{extra}"),
-            ($"{category}_votes", "Выбор зрителей", $"discover/{baseType}?{dateField}.lte={y - 2}-12-31&{dateField}.gte={y - 7}-01-01&sort_by=vote_count.desc{extra}")
+            ($"{category}_pop", L10n.T("Популярное", "Популярне", "Popular"), $"discover/{baseType}?sort_by=popularity.desc{extra}"),
+            ($"{category}_y0", L10n.T($"Новинки {y}", $"Новинки {y}", $"New in {y}"), $"discover/{baseType}?{yearField}={y}&sort_by=popularity.desc{extra}"),
+            ($"{category}_y1", L10n.T($"Лучшее за {y - 1}", $"Найкраще за {y - 1}", $"Best of {y - 1}"), $"discover/{baseType}?{yearField}={y - 1}&sort_by=popularity.desc{extra}"),
+            ($"{category}_high", L10n.T("Высокий рейтинг (8+)", "Високий рейтинг (8+)", "Top Rated (8+)"), $"discover/{baseType}?{dateField}.lte={y - 2}-12-31&{dateField}.gte={y - 7}-01-01&vote_average.gte=8&vote_average.lte=9&vote_count.gte=100{extra}"),
+            ($"{category}_votes", L10n.T("Выбор зрителей", "Вибір глядачів", "Audience Choice"), $"discover/{baseType}?{dateField}.lte={y - 2}-12-31&{dateField}.gte={y - 7}-01-01&sort_by=vote_count.desc{extra}")
         };
 
         var rows = await Task.WhenAll(specs.Select(async sp =>

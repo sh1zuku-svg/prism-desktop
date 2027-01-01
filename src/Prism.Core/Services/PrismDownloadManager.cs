@@ -155,7 +155,7 @@ public sealed class PrismDownloadManager
         var cleanUrl = req.Url.Trim();
         if (!cleanUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
             !cleanUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Скачивание поддерживает только HTTP/HTTPS ссылки");
+            throw new InvalidOperationException(Prism.Core.I18n.L10n.T("Скачивание поддерживает только HTTP/HTTPS ссылки", "Завантаження підтримує лише HTTP/HTTPS посилання", "Download only supports HTTP/HTTPS links"));
 
         var existing = await _db.FindDownloadByUrlAsync(cleanUrl);
         if (existing is not null)
@@ -468,7 +468,7 @@ public sealed class PrismDownloadManager
         if (mediaText.Contains("#EXT-X-STREAM-INF", StringComparison.Ordinal))
         {
             resolvedUrl = HlsPlaylistParser.PickHighestBandwidthVariant(mediaText, playlistUrl)
-                ?? throw new InvalidOperationException("Не найден поток в HLS-плейлисте");
+                ?? throw new InvalidOperationException(Prism.Core.I18n.L10n.T("Не найден поток в HLS-плейлисте", "Не знайдено потік у HLS-плейлисті", "No stream found in HLS playlist"));
             using var vReq = BuildRequest(resolvedUrl, s, headers);
             using var vResp = await _http.SendAsync(vReq, ct);
             vResp.EnsureSuccessStatusCode();
@@ -476,7 +476,7 @@ public sealed class PrismDownloadManager
         }
 
         var segments = HlsPlaylistParser.ParseSegments(mediaText, resolvedUrl);
-        if (segments.Count == 0) throw new InvalidOperationException("HLS-плейлист пуст");
+        if (segments.Count == 0) throw new InvalidOperationException(Prism.Core.I18n.L10n.T("HLS-плейлист пуст", "HLS-плейлист порожній", "HLS playlist is empty"));
 
         Directory.CreateDirectory(Path.GetDirectoryName(item.FilePath)!);
         var resumeIdx = File.Exists(item.FilePath) && item.HlsSegmentsDone > 0 && item.HlsSegmentsDone < segments.Count
@@ -507,7 +507,7 @@ public sealed class PrismDownloadManager
             }
             else if (seg.KeyMethod.Equals("AES-128", StringComparison.OrdinalIgnoreCase))
             {
-                var keyUri = seg.KeyUri ?? throw new InvalidOperationException("HLS AES-128 без URI ключа");
+                var keyUri = seg.KeyUri ?? throw new InvalidOperationException(Prism.Core.I18n.L10n.T("HLS AES-128 без URI ключа", "HLS AES-128 без URI ключа", "HLS AES-128 missing key URI"));
                 if (!keyCache.TryGetValue(keyUri, out var keyBytes))
                 {
                     using var kReq = BuildRequest(keyUri, s, headers);
@@ -520,7 +520,7 @@ public sealed class PrismDownloadManager
             }
             else
             {
-                throw new InvalidOperationException($"DRM ({seg.KeyMethod}) не поддерживается для скачивания");
+                throw new InvalidOperationException(Prism.Core.I18n.L10n.T($"DRM ({seg.KeyMethod}) не поддерживается для скачивания", $"DRM ({seg.KeyMethod}) не підтримується для завантаження", $"DRM ({seg.KeyMethod}) is not supported for download"));
             }
 
             await output.WriteAsync(plain, ct);

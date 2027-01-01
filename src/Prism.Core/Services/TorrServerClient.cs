@@ -65,16 +65,16 @@ public sealed partial class TorrServerClient
         var s = _settingsRepo.CurrentSettings;
         var baseUrl = JsonHelpers.NormalizeBaseUrl(s.ActiveTorrServerUrl);
         if (string.IsNullOrWhiteSpace(baseUrl))
-            return new TorrServerStatus(false, ErrorMessage: "Адрес TorrServer не указан");
+            return new TorrServerStatus(false, ErrorMessage: Prism.Core.I18n.L10n.T("Адрес TorrServer не указан", "Адресу TorrServer не вказано", "TorrServer URL not specified"));
 
         var settingsResp = await PostJsonAsync("/settings", """{"action":"get"}""", 5, ct);
         if (settingsResp is null)
-            return new TorrServerStatus(false, ErrorMessage: $"Нет подключения к {baseUrl}");
+            return new TorrServerStatus(false, ErrorMessage: Prism.Core.I18n.L10n.T($"Нет подключения к {baseUrl}", $"Немає підключення до {baseUrl}", $"Cannot connect to {baseUrl}"));
 
         var obj = JsonNode.Parse(settingsResp);
         var cacheSize = obj?.Long("CacheSize");
         if (cacheSize is null)
-            return new TorrServerStatus(false, ErrorMessage: "Требуется TorrServer MatriX");
+            return new TorrServerStatus(false, ErrorMessage: Prism.Core.I18n.L10n.T("Требуется TorrServer MatriX", "Потрібен TorrServer MatriX", "TorrServer MatriX required"));
 
         var gstOk = false;
         try
@@ -126,11 +126,11 @@ public sealed partial class TorrServerClient
         }.ToJsonString();
 
         var addRaw = await PostJsonAsync("/torrents", payload, 12, ct);
-        if (addRaw is null) return (null, "Не удалось добавить торрент в TorrServer");
+        if (addRaw is null) return (null, Prism.Core.I18n.L10n.T("Не удалось добавить торрент в TorrServer", "Не вдалося додати торент до TorrServer", "Failed to add torrent to TorrServer"));
 
         var addObj = JsonNode.Parse(addRaw) as JsonObject;
         var hash = addObj?.Str("hash");
-        if (string.IsNullOrWhiteSpace(hash)) return (null, "TorrServer не вернул hash торрента");
+        if (string.IsNullOrWhiteSpace(hash)) return (null, Prism.Core.I18n.L10n.T("TorrServer не вернул hash торрента", "TorrServer не повернув hash торента", "TorrServer did not return torrent hash"));
 
         onProgress?.Invoke(ParseLiveStats(addObj!));
         return await WaitForFilesAsync(hash, 55, onProgress, ct);
@@ -162,7 +162,7 @@ public sealed partial class TorrServerClient
             }
             await Task.Delay(750, ct);
         }
-        return (null, "Превышено время ожидания метаданных торрента");
+        return (null, Prism.Core.I18n.L10n.T("Превышено время ожидания метаданных торрента", "Перевищено час очікування метаданих торента", "Timed out waiting for torrent metadata"));
     }
 
     public async Task DropTorrentAsync(string hash, CancellationToken ct = default)

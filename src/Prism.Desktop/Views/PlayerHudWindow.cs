@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Prism.Core.I18n;
 using Prism.Core.Models;
 using Prism.Core.Services;
 using Prism.Desktop.Integrations;
@@ -18,7 +19,13 @@ namespace Prism.Desktop.Views;
 /// </summary>
 public sealed class PlayerHudContent : UserControl
 {
-    private static readonly string[] AspectLabels = { "Вписать", "Обрезать", "Растянуть", "16:9" };
+    private static string[] AspectLabels => new[]
+    {
+        Prism.Core.I18n.L10n.T("Вписать", "Вписати", "Fit"),
+        Prism.Core.I18n.L10n.T("Обрезать", "Обрізати", "Crop"),
+        Prism.Core.I18n.L10n.T("Растянуть", "Розтягнути", "Stretch"),
+        "16:9"
+    };
 
     // Material/Fluent 24x24 vector SVG paths
     private const string PathBack = "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z";
@@ -79,7 +86,7 @@ public sealed class PlayerHudContent : UserControl
 
     private readonly StackPanel _bufferingCenter = new() { IsVisible = false, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly ProgressBar _preloadProgress = new() { Minimum = 0, Maximum = 100, Height = 5, IsIndeterminate = true, Width = 240 };
-    private readonly TextBlock _preloadInfoTxt = new() { Text = "Загрузка потока...", Foreground = Brushes.White, FontSize = 12, TextAlignment = TextAlignment.Center };
+    private readonly TextBlock _preloadInfoTxt = new() { Text = L10n.T("Загрузка потока...", "Завантаження потоку...", "Loading stream..."), Foreground = Brushes.White, FontSize = 12, TextAlignment = TextAlignment.Center };
     private readonly Border _feedbackPill;
     private readonly TextBlock _feedbackTxt = new() { Foreground = Brushes.White, FontWeight = FontWeight.SemiBold, FontSize = 13 };
     private readonly Border _lockedPill;
@@ -141,54 +148,56 @@ public sealed class PlayerHudContent : UserControl
         _epBadge.Child = _epBadgeTxt;
         _seekSlider.Classes.Add("player-seek");
 
-        var backBtn = GlassIconButton(PathBack, "Закрыть плеер (Esc)", 18);
+        var str = Prism.Core.I18n.L10n.Current;
+        var unitSec = Prism.Core.I18n.L10n.T("с", "с", "s");
+        var backBtn = GlassIconButton(PathBack, Prism.Core.I18n.L10n.T("Закрыть плеер (Esc)", "Закрити плеєр (Esc)", "Close player (Esc)"), 18);
         backBtn.Click += (_, _) => ClosePlayerRequested?.Invoke();
 
-        _episodesBtn = GlassPillButton(PathPlaylist, "Серии", out _);
+        _episodesBtn = GlassPillButton(PathPlaylist, Prism.Core.I18n.L10n.T("Серии", "Серії", "Episodes"), out _);
         _episodesBtn.IsVisible = false;
-        ToolTip.SetTip(_episodesBtn, "Список серий");
+        ToolTip.SetTip(_episodesBtn, Prism.Core.I18n.L10n.T("Список серий", "Список серій", "Episode list"));
         _episodesBtn.Click += (_, _) => OpenEpisodesModal();
 
-        var audioBtn = GlassPillButton(PathAudio, "Аудио", out _);
-        ToolTip.SetTip(audioBtn, "Выбор аудиодорожки");
+        var audioBtn = GlassPillButton(PathAudio, Prism.Core.I18n.L10n.T("Аудио", "Аудіо", "Audio"), out _);
+        ToolTip.SetTip(audioBtn, Prism.Core.I18n.L10n.T("Выбор аудиодорожки", "Вибір аудіодоріжки", "Select audio track"));
         audioBtn.Click += (_, _) => OpenTracksModal(audioOnly: true);
 
-        var subBtn = GlassPillButton(PathSubtitles, "Субтитры", out _);
-        ToolTip.SetTip(subBtn, "Субтитры и онлайн-поиск");
+        var subBtn = GlassPillButton(PathSubtitles, str.Subtitles, out _);
+        ToolTip.SetTip(subBtn, Prism.Core.I18n.L10n.T("Субтитры и онлайн-поиск", "Субтитри та онлайн-пошук", "Subtitles & online search"));
         subBtn.Click += (_, _) => OpenTracksModal(audioOnly: false);
 
         _speedBtn = GlassPillButton(PathSpeed, "1.0x", out _speedLabel);
-        ToolTip.SetTip(_speedBtn, "Скорость, усиление и задержка");
+        ToolTip.SetTip(_speedBtn, Prism.Core.I18n.L10n.T("Скорость, усиление и задержка", "Швидкість, підсилення та затримка", "Speed, boost & delay"));
         _speedBtn.Click += (_, _) => OpenSpeedAndBoostModal();
 
-        _aspectBtn = GlassPillButton(PathAspect, "Вписать", out _aspectLabel);
-        ToolTip.SetTip(_aspectBtn, "Соотношение сторон");
+        _aspectBtn = GlassPillButton(PathAspect, Prism.Core.I18n.L10n.T("Вписать", "Вписати", "Fit"), out _aspectLabel);
+        ToolTip.SetTip(_aspectBtn, Prism.Core.I18n.L10n.T("Соотношение сторон", "Співвідношення сторін", "Aspect ratio"));
         _aspectBtn.Click += (_, _) => CycleAspectRequested?.Invoke();
 
-        var tuneBtn = GlassIconButton(PathTune, "Картинка (яркость / контраст / цвет)", 17);
+        var tuneBtn = GlassIconButton(PathTune, Prism.Core.I18n.L10n.T("Картинка (яркость / контраст / цвет)", "Картинка (яскравість / контраст / колір)", "Picture (brightness / contrast / color)"), 17);
         tuneBtn.Click += (_, _) => OpenPictureModal();
 
-        var shotBtn = GlassIconButton(PathCamera, "Скриншот кадра (S)", 17);
+        var shotBtn = GlassIconButton(PathCamera, Prism.Core.I18n.L10n.T("Скриншот кадра (S)", "Скріншот кадру (S)", "Capture screenshot (S)"), 17);
         shotBtn.Click += (_, _) => ScreenshotRequested?.Invoke();
 
-        var pipBtn = GlassIconButton(PathPip, "Мини-плеер поверх окон (I)", 17);
+        var pipBtn = GlassIconButton(PathPip, Prism.Core.I18n.L10n.T("Мини-плеер поверх окон (I)", "Міні-плеєр поверх вікон (I)", "Picture-in-Picture (I)"), 17);
         pipBtn.Click += (_, _) => PipToggleRequested?.Invoke();
 
-        var dlBtn = GlassIconButton(PathDownload, "Скачать в менеджер загрузок", 17);
+        var dlBtn = GlassIconButton(PathDownload, Prism.Core.I18n.L10n.T("Скачать в менеджер загрузок", "Завантажити до менеджера завантажень", "Add to Download Manager"), 17);
         dlBtn.Click += (_, _) => DownloadRequested?.Invoke();
 
-        var lockBtn = GlassIconButton(PathLockOpen, "Заблокировать управление", 17);
+        var lockBtn = GlassIconButton(PathLockOpen, Prism.Core.I18n.L10n.T("Заблокировать управление", "Заблокувати керування", "Lock controls"), 17);
         lockBtn.Click += (_, _) => SetLocked(true);
 
-        var helpBtn = GlassIconButton(PathHelp, "Горячие клавиши (F1)", 17);
+        var helpBtn = GlassIconButton(PathHelp, Prism.Core.I18n.L10n.T("Горячие клавиши (F1)", "Гарячі клавіші (F1)", "Keyboard shortcuts (F1)"), 17);
         helpBtn.Click += (_, _) => OpenShortcutsModal();
 
-        var extBtn = GlassPillButton(PathOpenInNew, "Внешний", out _);
-        ToolTip.SetTip(extBtn, "Открыть во внешнем плеере");
+        var extBtn = GlassPillButton(PathOpenInNew, Prism.Core.I18n.L10n.T("Внешний", "Зовнішній", "External"), out _);
+        ToolTip.SetTip(extBtn, Prism.Core.I18n.L10n.T("Открыть во внешнем плеере", "Відкрити у зовнішньому плеєрі", "Open in external player"));
         extBtn.Click += (_, _) => OpenExternalPlayersModal();
 
         _fsIcon = MakeIcon(PathFullscreen, 18);
-        _fsBtn = GlassIconButton(_fsIcon, "Полный экран (F)");
+        _fsBtn = GlassIconButton(_fsIcon, Prism.Core.I18n.L10n.T("Полный экран (F)", "Повний екран (F)", "Fullscreen (F)"));
         _fsBtn.Click += (_, _) => FullscreenToggleRequested?.Invoke();
 
         var topLeft = new StackPanel
@@ -216,7 +225,7 @@ public sealed class PlayerHudContent : UserControl
         topBar.Children.Add(topLeft);
         topBar.Children.Add(topRight);
 
-        var rwBtn = CenterSeekButton(PathReplay, rewindSeconds, $"-{rewindSeconds} сек (←)");
+        var rwBtn = CenterSeekButton(PathReplay, rewindSeconds, $"-{rewindSeconds}{unitSec} (←)");
         rwBtn.Click += (_, _) => SeekRelativeRequested?.Invoke(-rewindSeconds);
 
         _playPauseIcon = MakeIcon(PathPause, 32, Brushes.Black);
@@ -232,10 +241,10 @@ public sealed class PlayerHudContent : UserControl
             Classes = { "accent", "hud-play" },
             Focusable = false
         };
-        ToolTip.SetTip(_playPauseBtn, "Пауза / Воспроизведение (Пробел)");
+        ToolTip.SetTip(_playPauseBtn, Prism.Core.I18n.L10n.T("Пауза / Воспроизведение (Пробел)", "Пауза / Відтворення (Пробіл)", "Play / Pause (Space)"));
         _playPauseBtn.Click += (_, _) => PlayPauseRequested?.Invoke();
 
-        var ffBtn = CenterSeekButton(PathForward, rewindSeconds, $"+{rewindSeconds} сек (→)");
+        var ffBtn = CenterSeekButton(PathForward, rewindSeconds, $"+{rewindSeconds}{unitSec} (→)");
         ffBtn.Click += (_, _) => SeekRelativeRequested?.Invoke(rewindSeconds);
 
         var centerTransport = new StackPanel
@@ -248,10 +257,10 @@ public sealed class PlayerHudContent : UserControl
         };
 
         var skipSec = Math.Max(15, introSkipSeconds);
-        var skipChip = GlassPillButton(PathFastForward, $"Пропустить +{skipSec}с", out _);
+        var skipChip = GlassPillButton(PathFastForward, Prism.Core.I18n.L10n.T($"Пропустить +{skipSec}с", $"Пропустити +{skipSec}с", $"Skip +{skipSec}s"), out _);
         skipChip.Click += (_, _) => SeekRelativeRequested?.Invoke(skipSec);
 
-        _nextEpChip = GlassPillButton(PathSkipNext, "Следующая серия", out _);
+        _nextEpChip = GlassPillButton(PathSkipNext, Prism.Core.I18n.L10n.T("Следующая серия", "Наступна серія", "Next episode"), out _);
         _nextEpChip.IsVisible = false;
         _nextEpChip.Click += (_, _) => SwitchEpisodeRequested?.Invoke(1);
 
@@ -295,7 +304,7 @@ public sealed class PlayerHudContent : UserControl
             Foreground = Brushes.White,
             Focusable = false
         };
-        ToolTip.SetTip(_muteBtn, "Звук (M)");
+        ToolTip.SetTip(_muteBtn, L10n.T("Звук (M)", "Звук (M)", "Mute (M)"));
         _muteBtn.Click += (_, _) => MuteToggleRequested?.Invoke();
 
         _volumeSlider.ValueChanged += (_, e) =>
@@ -426,7 +435,7 @@ public sealed class PlayerHudContent : UserControl
                 Orientation = Orientation.Horizontal,
                 Spacing = 8,
                 VerticalAlignment = VerticalAlignment.Center,
-                Children = { MakeIcon(PathLock, 16), new TextBlock { Text = "Разблокировать", VerticalAlignment = VerticalAlignment.Center, FontSize = 13, FontWeight = FontWeight.Medium } }
+                Children = { MakeIcon(PathLock, 16), new TextBlock { Text = L10n.T("Разблокировать", "Розблокувати", "Unlock"), VerticalAlignment = VerticalAlignment.Center, FontSize = 13, FontWeight = FontWeight.Medium } }
             },
             Classes = { "hud-glass" },
             CornerRadius = new CornerRadius(20),
@@ -443,9 +452,9 @@ public sealed class PlayerHudContent : UserControl
             Child = unlockBtn
         };
 
-        var watchNowBtn = new Button { Content = "Смотреть сейчас", Classes = { "accent" }, Focusable = false };
+        var watchNowBtn = new Button { Content = L10n.Current.WatchNow, Classes = { "accent" }, Focusable = false };
         watchNowBtn.Click += (_, _) => SwitchEpisodeRequested?.Invoke(1);
-        var cancelNextBtn = new Button { Content = "Отмена", Classes = { "hud-glass" }, Focusable = false };
+        var cancelNextBtn = new Button { Content = L10n.Current.Cancel, Classes = { "hud-glass" }, Focusable = false };
         cancelNextBtn.Click += (_, _) => _countdownCard!.IsVisible = false;
         _countdownCard = new Border
         {
@@ -469,7 +478,7 @@ public sealed class PlayerHudContent : UserControl
             }
         };
 
-        var closeModalBtn = GlassIconButton(PathClose, "Закрыть", 16);
+        var closeModalBtn = GlassIconButton(PathClose, L10n.Current.Close, 16);
         closeModalBtn.Click += (_, _) => CloseModal();
         var modalHeader = new DockPanel { LastChildFill = false };
         DockPanel.SetDock(_modalTitleTxt, Dock.Left);
@@ -543,7 +552,7 @@ public sealed class PlayerHudContent : UserControl
         _root.PointerWheelChanged += (_, e) =>
         {
             _volumeSlider.Value = Math.Clamp(_volumeSlider.Value + e.Delta.Y * 5, 0, 100);
-            ShowFeedback($"Громкость {(int)_volumeSlider.Value}%");
+            ShowFeedback(L10n.T($"Громкость {(int)_volumeSlider.Value}%", $"Гучність {(int)_volumeSlider.Value}%", $"Volume {(int)_volumeSlider.Value}%"));
             WakeHud();
         };
 
@@ -607,7 +616,7 @@ public sealed class PlayerHudContent : UserControl
             _countdownCard.IsVisible = false;
             return;
         }
-        _countdownTitleTxt.Text = $"Следующая серия через {secondsLeft} с";
+        _countdownTitleTxt.Text = L10n.T($"Следующая серия через {secondsLeft} с", $"Наступна серія через {secondsLeft} с", $"Next episode in {secondsLeft} s");
         _countdownSubTxt.Text = nextEpisodeTitle ?? "";
         _countdownCard.IsVisible = true;
     }
@@ -626,7 +635,9 @@ public sealed class PlayerHudContent : UserControl
     {
         _playPauseIcon.Data = StreamGeometry.Parse(paused ? PathPlay : PathPause);
         _fsIcon.Data = StreamGeometry.Parse(fullscreen ? PathFullscreenExit : PathFullscreen);
-        ToolTip.SetTip(_fsBtn, fullscreen ? "Выйти из полного экрана (F)" : "Полный экран (F)");
+        ToolTip.SetTip(_fsBtn, fullscreen
+            ? L10n.T("Выйти из полного экрана (F)", "Вийти з повного екрана (F)", "Exit fullscreen (F)")
+            : L10n.T("Полный экран (F)", "Повний екран (F)", "Fullscreen (F)"));
 
         if (dur > 0)
         {
@@ -647,6 +658,9 @@ public sealed class PlayerHudContent : UserControl
             }
         }
 
+        var perSec = L10n.T("/с", "/с", "/s");
+        var peersLbl = L10n.Current.TorrentPeers;
+
         _bufferingCenter.IsVisible = buffering;
         if (buffering)
         {
@@ -656,23 +670,23 @@ public sealed class PlayerHudContent : UserControl
                 {
                     _preloadProgress.IsIndeterminate = false;
                     _preloadProgress.Value = stats.PreloadPercent;
-                    _preloadInfoTxt.Text = $"Буферизация {stats.PreloadPercent}% • {TorrentTitleParser.FormatBytes(stats.PreloadedBytes)} / {TorrentTitleParser.FormatBytes(stats.PreloadSize)} • {TorrentTitleParser.FormatBytes(stats.DownloadSpeedBytesPerSec)}/с • Пиры {stats.ActivePeers}/{stats.TotalPeers}";
+                    _preloadInfoTxt.Text = $"{L10n.T("Буферизация", "Буферизація", "Buffering")} {stats.PreloadPercent}% • {TorrentTitleParser.FormatBytes(stats.PreloadedBytes)} / {TorrentTitleParser.FormatBytes(stats.PreloadSize)} • {TorrentTitleParser.FormatBytes(stats.DownloadSpeedBytesPerSec)}{perSec} • {peersLbl} {stats.ActivePeers}/{stats.TotalPeers}";
                 }
                 else
                 {
                     _preloadProgress.IsIndeterminate = true;
-                    _preloadInfoTxt.Text = $"Открытие потока... {TorrentTitleParser.FormatBytes(stats.DownloadSpeedBytesPerSec)}/с • Пиры {stats.ActivePeers}/{stats.TotalPeers}";
+                    _preloadInfoTxt.Text = $"{L10n.T("Открытие потока...", "Відкриття потоку...", "Opening stream...")} {TorrentTitleParser.FormatBytes(stats.DownloadSpeedBytesPerSec)}{perSec} • {peersLbl} {stats.ActivePeers}/{stats.TotalPeers}";
                 }
             }
             else
             {
                 _preloadProgress.IsIndeterminate = true;
-                _preloadInfoTxt.Text = "Буферизация потока...";
+                _preloadInfoTxt.Text = L10n.Current.TorrentBuffering;
             }
         }
 
         if (stats is not null && (stats.DownloadSpeedBytesPerSec > 0 || stats.ActivePeers > 0))
-            _statsCenterTxt.Text = $" • {TorrentTitleParser.FormatBytes(stats.DownloadSpeedBytesPerSec)}/с • Пиры {stats.ActivePeers}/{stats.TotalPeers}";
+            _statsCenterTxt.Text = $" • {TorrentTitleParser.FormatBytes(stats.DownloadSpeedBytesPerSec)}{perSec} • {peersLbl} {stats.ActivePeers}/{stats.TotalPeers}";
         else
             _statsCenterTxt.Text = "";
 
@@ -756,16 +770,18 @@ public sealed class PlayerHudContent : UserControl
 
     private void OpenTracksModal(bool audioOnly)
     {
+        var str = Prism.Core.I18n.L10n.Current;
+        var unitSec = Prism.Core.I18n.L10n.T("с", "с", "s");
         var tracks = _tracksProvider?.Invoke() ?? Array.Empty<MpvTrackInfo>();
-        ShowModal(audioOnly ? "Аудиодорожки" : "Субтитры", body =>
+        ShowModal(audioOnly ? str.AudioTracks : str.Subtitles, body =>
         {
             if (audioOnly)
             {
                 var list = tracks.Where(t => t.Type == "audio").ToList();
-                if (list.Count == 0) body.Children.Add(new TextBlock { Text = "Нет доступных аудиодорожек", Foreground = Brushes.Gray });
+                if (list.Count == 0) body.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Нет доступных аудиодорожек", "Немає доступних аудіодоріжок", "No audio tracks available"), Foreground = Brushes.Gray });
                 foreach (var a in list)
                 {
-                    var label = $"#{a.Id} {(string.IsNullOrWhiteSpace(a.Title) ? "Дорожка" : a.Title)} [{a.Lang} {a.Codec}]";
+                    var label = $"#{a.Id} {(string.IsNullOrWhiteSpace(a.Title) ? Prism.Core.I18n.L10n.T("Дорожка", "Доріжка", "Track") : a.Title)} [{a.Lang} {a.Codec}]";
                     var b = ModalItemButton(label, a.Selected, a.Selected ? PathCheck : null);
                     var id = a.Id;
                     b.Click += (_, _) => { SetAudioTrackRequested?.Invoke(id); CloseModal(); };
@@ -775,13 +791,13 @@ public sealed class PlayerHudContent : UserControl
             else
             {
                 var allOff = tracks.Where(t => t.Type == "sub").All(t => !t.Selected);
-                var offBtn = ModalItemButton("Отключить субтитры", allOff, allOff ? PathCheck : null);
+                var offBtn = ModalItemButton(Prism.Core.I18n.L10n.T("Отключить субтитры", "Вимкнути субтитри", "Disable subtitles"), allOff, allOff ? PathCheck : null);
                 offBtn.Click += (_, _) => { SetSubtitleTrackRequested?.Invoke(0); CloseModal(); };
                 body.Children.Add(offBtn);
 
                 foreach (var s in tracks.Where(t => t.Type == "sub"))
                 {
-                    var label = $"#{s.Id} {(string.IsNullOrWhiteSpace(s.Title) ? "Субтитры" : s.Title)} [{s.Lang} {s.Codec}]";
+                    var label = $"#{s.Id} {(string.IsNullOrWhiteSpace(s.Title) ? str.Subtitles : s.Title)} [{s.Lang} {s.Codec}]";
                     var b = ModalItemButton(label, s.Selected, s.Selected ? PathCheck : null);
                     var id = s.Id;
                     b.Click += (_, _) => { SetSubtitleTrackRequested?.Invoke(id); CloseModal(); };
@@ -789,16 +805,22 @@ public sealed class PlayerHudContent : UserControl
                 }
 
                 body.Children.Add(UiFactory.Divider());
-                body.Children.Add(new TextBlock { Text = "Размер субтитров и задержка", FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, FontSize = 13 });
+                body.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Размер субтитров и задержка", "Розмір субтитрів і затримка", "Subtitle size & delay"), FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, FontSize = 13 });
                 var subOpts = new WrapPanel();
-                foreach (var (sc, lbl) in new[] { (0.8, "Мелкие"), (1.0, "Обычные"), (1.25, "Крупные"), (1.5, "Огромные") })
+                foreach (var (sc, lbl) in new[]
+                {
+                    (0.8, Prism.Core.I18n.L10n.T("Мелкие", "Дрібні", "Small")),
+                    (1.0, Prism.Core.I18n.L10n.T("Обычные", "Звичайні", "Normal")),
+                    (1.25, Prism.Core.I18n.L10n.T("Крупные", "Великі", "Large")),
+                    (1.5, Prism.Core.I18n.L10n.T("Огромные", "Величезні", "Extra large"))
+                })
                 {
                     var sb = new Button { Content = lbl, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 5), Focusable = false };
                     var val = sc;
                     sb.Click += (_, _) => SetSubtitleScaleRequested?.Invoke(val);
                     subOpts.Children.Add(sb);
                 }
-                foreach (var (d, lbl) in new[] { (-0.5, "-0.5с"), (0.0, "0с"), (0.5, "+0.5с") })
+                foreach (var (d, lbl) in new[] { (-0.5, $"-0.5{unitSec}"), (0.0, $"0{unitSec}"), (0.5, $"+0.5{unitSec}") })
                 {
                     var db = new Button { Content = lbl, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 5), Focusable = false };
                     var val = d;
@@ -816,7 +838,7 @@ public sealed class PlayerHudContent : UserControl
                             Orientation = Orientation.Horizontal,
                             Spacing = 8,
                             HorizontalAlignment = HorizontalAlignment.Center,
-                            Children = { MakeIcon(PathSearch, 16), new TextBlock { Text = "Найти субтитры онлайн", VerticalAlignment = VerticalAlignment.Center } }
+                            Children = { MakeIcon(PathSearch, 16), new TextBlock { Text = Prism.Core.I18n.L10n.T("Найти субтитры онлайн", "Знайти субтитри онлайн", "Search subtitles online"), VerticalAlignment = VerticalAlignment.Center } }
                         },
                         HorizontalAlignment = HorizontalAlignment.Stretch,
                         Classes = { "hud-glass" },
@@ -834,7 +856,7 @@ public sealed class PlayerHudContent : UserControl
                         Orientation = Orientation.Horizontal,
                         Spacing = 8,
                         HorizontalAlignment = HorizontalAlignment.Center,
-                        Children = { MakeIcon(PathFolder, 16, Brushes.Black), new TextBlock { Text = "Загрузить файл (.srt / .ass / .vtt)...", VerticalAlignment = VerticalAlignment.Center } }
+                        Children = { MakeIcon(PathFolder, 16, Brushes.Black), new TextBlock { Text = Prism.Core.I18n.L10n.T("Загрузить файл (.srt / .ass / .vtt)...", "Завантажити файл (.srt / .ass / .vtt)...", "Load file (.srt / .ass / .vtt)..."), VerticalAlignment = VerticalAlignment.Center } }
                     },
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     Classes = { "accent" },
@@ -846,7 +868,7 @@ public sealed class PlayerHudContent : UserControl
                     var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
                     CloseModal();
                     if (storage is null) return;
-                    var picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false, Title = "Выберите файл субтитров" });
+                    var picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false, Title = Prism.Core.I18n.L10n.T("Выберите файл субтитров", "Оберіть файл субтитрів", "Select subtitle file") });
                     if (picked.Count > 0) AddSubtitleFileRequested?.Invoke(picked[0].Path.LocalPath);
                 };
                 body.Children.Add(pickSubBtn);
@@ -857,9 +879,9 @@ public sealed class PlayerHudContent : UserControl
     private async void OpenOnlineSubtitlesModal()
     {
         if (_onlineSubSearchProvider is null || _onlineSubDownloadProvider is null) return;
-        ShowModal("Поиск субтитров онлайн", body =>
+        ShowModal(Prism.Core.I18n.L10n.T("Поиск субтитров онлайн", "Пошук субтитрів онлайн", "Online Subtitle Search"), body =>
         {
-            body.Children.Add(new TextBlock { Text = "Поиск субтитров по базе TMDB...", Foreground = Brushes.LightGray });
+            body.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Поиск субтитров по базе TMDB...", "Пошук субтитрів по базі TMDB...", "Searching TMDB subtitles..."), Foreground = Brushes.LightGray });
         });
 
         var items = await _onlineSubSearchProvider();
@@ -868,7 +890,7 @@ public sealed class PlayerHudContent : UserControl
         _modalBody.Children.Clear();
         if (items.Count == 0)
         {
-            _modalBody.Children.Add(new TextBlock { Text = "Субтитры не найдены.", Foreground = Brushes.Gray });
+            _modalBody.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Субтитры не найдены.", "Субтитри не знайдено.", "No subtitles found."), Foreground = Brushes.Gray });
             return;
         }
 
@@ -880,12 +902,12 @@ public sealed class PlayerHudContent : UserControl
             b.Click += async (_, _) =>
             {
                 CloseModal();
-                ShowFeedback($"Загрузка субтитров ({chosen.Language.ToUpperInvariant()})...");
+                ShowFeedback(Prism.Core.I18n.L10n.T($"Загрузка субтитров ({chosen.Language.ToUpperInvariant()})...", $"Завантаження субтитрів ({chosen.Language.ToUpperInvariant()})...", $"Downloading subtitles ({chosen.Language.ToUpperInvariant()})..."));
                 var localPath = await _onlineSubDownloadProvider(chosen);
                 if (!string.IsNullOrWhiteSpace(localPath))
                     AddSubtitleFileRequested?.Invoke(localPath);
                 else
-                    ShowFeedback("Не удалось загрузить субтитры");
+                    ShowFeedback(Prism.Core.I18n.L10n.T("Не удалось загрузить субтитры", "Не вдалося завантажити субтитри", "Failed to download subtitles"));
             };
             _modalBody.Children.Add(b);
         }
@@ -893,10 +915,12 @@ public sealed class PlayerHudContent : UserControl
 
     private void OpenSpeedAndBoostModal()
     {
+        var str = Prism.Core.I18n.L10n.Current;
+        var unitSec = Prism.Core.I18n.L10n.T("с", "с", "s");
         var (_, curSpeed, curBoost, _) = _stateProvider?.Invoke() ?? (default!, 1.0, 0f, 0);
-        ShowModal("Скорость и Звук", body =>
+        ShowModal(Prism.Core.I18n.L10n.T("Скорость и Звук", "Швидкість і Звук", "Speed & Audio"), body =>
         {
-            body.Children.Add(new TextBlock { Text = "Скорость воспроизведения", FontWeight = FontWeight.SemiBold, Foreground = Brushes.White });
+            body.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Скорость воспроизведения", "Швидкість відтворення", "Playback speed"), FontWeight = FontWeight.SemiBold, Foreground = Brushes.White });
             var spWrap = new WrapPanel();
             foreach (var sp in new[] { 0.5, 0.75, 1.0, 1.25, 1.5, 2.0 })
             {
@@ -909,9 +933,9 @@ public sealed class PlayerHudContent : UserControl
             body.Children.Add(spWrap);
 
             body.Children.Add(UiFactory.Divider());
-            body.Children.Add(new TextBlock { Text = "Усиление громкости (без искажений)", FontWeight = FontWeight.SemiBold, Foreground = Brushes.White });
+            body.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Усиление громкости (без искажений)", "Підсилення гучності (без спотворень)", "Volume boost (clean limiter)"), FontWeight = FontWeight.SemiBold, Foreground = Brushes.White });
             var bsWrap = new WrapPanel();
-            foreach (var (db, lbl) in new[] { (0f, "Выкл"), (3f, "+3 dB"), (6f, "+6 dB"), (9f, "+9 dB"), (12f, "+12 dB") })
+            foreach (var (db, lbl) in new[] { (0f, str.AudioBoostOff), (3f, "+3 dB"), (6f, "+6 dB"), (9f, "+9 dB"), (12f, "+12 dB") })
             {
                 var b = new Button { Content = lbl, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(12, 6), Focusable = false };
                 if (Math.Abs(curBoost - db) < 0.1f) b.Classes.Add("accent");
@@ -922,9 +946,9 @@ public sealed class PlayerHudContent : UserControl
             body.Children.Add(bsWrap);
 
             body.Children.Add(UiFactory.Divider());
-            body.Children.Add(new TextBlock { Text = "Задержка аудио (рассинхрон)", FontWeight = FontWeight.SemiBold, Foreground = Brushes.White });
+            body.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Задержка аудио (рассинхрон)", "Затримка аудіо (розсинхрон)", "Audio delay (sync)"), FontWeight = FontWeight.SemiBold, Foreground = Brushes.White });
             var adWrap = new WrapPanel();
-            foreach (var (d, lbl) in new[] { (-0.5, "-0.5с"), (-0.1, "-0.1с"), (0.0, "Сброс 0с"), (0.1, "+0.1с"), (0.5, "+0.5с") })
+            foreach (var (d, lbl) in new[] { (-0.5, $"-0.5{unitSec}"), (-0.1, $"-0.1{unitSec}"), (0.0, Prism.Core.I18n.L10n.T("Сброс 0с", "Скинути 0с", "Reset 0s")), (0.1, $"+0.1{unitSec}"), (0.5, $"+0.5{unitSec}") })
             {
                 var b = new Button { Content = lbl, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 6), Focusable = false };
                 var val = d;
@@ -937,7 +961,7 @@ public sealed class PlayerHudContent : UserControl
 
     private void OpenPictureModal()
     {
-        ShowModal("Настройка изображения", body =>
+        ShowModal(Prism.Core.I18n.L10n.T("Настройка изображения", "Налаштування зображення", "Picture Adjustments"), body =>
         {
             Slider MakePicSlider(string label, int initial, Action<int> onUpdate)
             {
@@ -962,18 +986,18 @@ public sealed class PlayerHudContent : UserControl
                 return sl;
             }
 
-            var sBr = MakePicSlider("Яркость", _picBrightness, v => _picBrightness = v);
-            var sCo = MakePicSlider("Контраст", _picContrast, v => _picContrast = v);
-            var sSa = MakePicSlider("Насыщенность", _picSaturation, v => _picSaturation = v);
-            var sGa = MakePicSlider("Гамма", _picGamma, v => _picGamma = v);
+            var sBr = MakePicSlider(Prism.Core.I18n.L10n.T("Яркость", "Яскравість", "Brightness"), _picBrightness, v => _picBrightness = v);
+            var sCo = MakePicSlider(Prism.Core.I18n.L10n.T("Контраст", "Контраст", "Contrast"), _picContrast, v => _picContrast = v);
+            var sSa = MakePicSlider(Prism.Core.I18n.L10n.T("Насыщенность", "Насиченість", "Saturation"), _picSaturation, v => _picSaturation = v);
+            var sGa = MakePicSlider(Prism.Core.I18n.L10n.T("Гамма", "Гамма", "Gamma"), _picGamma, v => _picGamma = v);
 
-            var resetBtn = new Button { Content = "Сбросить по умолчанию", Classes = { "accent" }, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0), Focusable = false };
+            var resetBtn = new Button { Content = Prism.Core.I18n.L10n.T("Сбросить по умолчанию", "Скинути за замовчуванням", "Reset to defaults"), Classes = { "accent" }, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0), Focusable = false };
             resetBtn.Click += (_, _) =>
             {
                 _picBrightness = _picContrast = _picSaturation = _picGamma = 0;
                 sBr.Value = sCo.Value = sSa.Value = sGa.Value = 0;
                 SetPictureValuesRequested?.Invoke(0, 0, 0, 0);
-                ShowFeedback("Настройки изображения сброшены");
+                ShowFeedback(Prism.Core.I18n.L10n.T("Настройки изображения сброшены", "Налаштування зображення скинуто", "Picture settings reset"));
             };
             body.Children.Add(resetBtn);
         });
@@ -981,22 +1005,22 @@ public sealed class PlayerHudContent : UserControl
 
     private void OpenShortcutsModal()
     {
-        ShowModal("Горячие клавиши плеера", body =>
+        ShowModal(Prism.Core.I18n.L10n.T("Горячие клавиши плеера", "Гарячі клавіші плеєра", "Player Keyboard Shortcuts"), body =>
         {
             var items = new[]
             {
-                ("Space / K / Клик", "Пауза / Воспроизведение"),
-                ("F / F11 / Двойной клик", "Полный экран"),
-                ("← / →", "Перемотка назад / вперёд"),
-                ("↑ / ↓ / Колесо мыши", "Громкость ±5%"),
-                ("M", "Выключить / включить звук"),
-                ("I", "Мини-плеер поверх окон (PiP)"),
-                ("S", "Сохранить скриншот кадра"),
-                ("[ / ]", "Скорость −0.25x / +0.25x"),
-                ("N / P", "Следующая / предыдущая серия"),
-                ("H", "Скрыть / показать интерфейс"),
-                ("F1", "Показать эту подсказку"),
-                ("Esc", "Выйти из режима / закрыть плеер")
+                (Prism.Core.I18n.L10n.T("Space / K / Клик", "Space / K / Клік", "Space / K / Click"), Prism.Core.I18n.L10n.T("Пауза / Воспроизведение", "Пауза / Відтворення", "Play / Pause")),
+                (Prism.Core.I18n.L10n.T("F / F11 / Двойной клик", "F / F11 / Подвійний клік", "F / F11 / Double click"), Prism.Core.I18n.L10n.T("Полный экран", "Повний екран", "Fullscreen")),
+                ("← / →", Prism.Core.I18n.L10n.T("Перемотка назад / вперёд", "Перемотка назад / вперед", "Seek backward / forward")),
+                (Prism.Core.I18n.L10n.T("↑ / ↓ / Колесо мыши", "↑ / ↓ / Колесо миші", "↑ / ↓ / Mouse wheel"), Prism.Core.I18n.L10n.T("Громкость ±5%", "Гучність ±5%", "Volume ±5%")),
+                ("M", Prism.Core.I18n.L10n.T("Выключить / включить звук", "Вимкнути / увімкнути звук", "Mute / unmute")),
+                ("I", Prism.Core.I18n.L10n.T("Мини-плеер поверх окон (PiP)", "Міні-плеєр поверх вікон (PiP)", "Picture-in-Picture (PiP)")),
+                ("S", Prism.Core.I18n.L10n.T("Сохранить скриншот кадра", "Зберегти скріншот кадру", "Save frame screenshot")),
+                ("[ / ]", Prism.Core.I18n.L10n.T("Скорость −0.25x / +0.25x", "Швидкість −0.25x / +0.25x", "Playback speed −0.25x / +0.25x")),
+                ("N / P", Prism.Core.I18n.L10n.T("Следующая / предыдущая серия", "Наступна / попередня серія", "Next / previous episode")),
+                ("H", Prism.Core.I18n.L10n.T("Скрыть / показать интерфейс", "Приховати / показати інтерфейс", "Hide / show HUD controls")),
+                ("F1", Prism.Core.I18n.L10n.T("Показать эту подсказку", "Показати цю підказку", "Show this shortcut guide")),
+                ("Esc", Prism.Core.I18n.L10n.T("Выйти из режима / закрыть плеер", "Вийти з режиму / закрити плеєр", "Exit mode / close player"))
             };
             foreach (var (key, desc) in items)
             {
@@ -1017,7 +1041,7 @@ public sealed class PlayerHudContent : UserControl
         var (queue, _, _, _) = _stateProvider?.Invoke() ?? (default!, 1.0, 0f, 0);
         if (queue?.Items is null) return;
 
-        ShowModal($"Серии ({queue.Items.Count})", body =>
+        ShowModal(Prism.Core.I18n.L10n.T($"Серии ({queue.Items.Count})", $"Серії ({queue.Items.Count})", $"Episodes ({queue.Items.Count})"), body =>
         {
             for (var i = 0; i < queue.Items.Count; i++)
             {
@@ -1039,13 +1063,13 @@ public sealed class PlayerHudContent : UserControl
     private void OpenExternalPlayersModal()
     {
         var detected = ExternalPlayerService.DetectInstalledPlayers();
-        ShowModal("Открыть во внешнем плеере", body =>
+        ShowModal(Prism.Core.I18n.L10n.T("Открыть во внешнем плеере", "Відкрити у зовнішньому плеєрі", "Open in External Player"), body =>
         {
             if (detected.Count == 0)
             {
                 body.Children.Add(new TextBlock
                 {
-                    Text = "Популярные внешние плееры не обнаружены автоматически. Можно открыть через системный обработчик ОС или выбрать файл вручную:",
+                    Text = Prism.Core.I18n.L10n.T("Популярные внешние плееры не обнаружены автоматически. Можно открыть через системный обработчик ОС или выбрать файл вручную:", "Популярні зовнішні плеєри не виявлено автоматично. Можна відкрити через системний обробник ОС або вибрати файл вручну:", "No popular external players detected automatically. You can open via OS default handler or browse manually:"),
                     TextWrapping = TextWrapping.Wrap,
                     Foreground = new SolidColorBrush(Color.Parse("#CBD5E1")),
                     FontSize = 12
@@ -1059,7 +1083,7 @@ public sealed class PlayerHudContent : UserControl
                 body.Children.Add(b);
             }
 
-            var winDefaultBtn = ModalItemButton("Открыть по умолчанию в системе", false, PathOpenInNew);
+            var winDefaultBtn = ModalItemButton(Prism.Core.I18n.L10n.T("Открыть по умолчанию в системе", "Відкрити за замовчуванням у системі", "Open with OS default"), false, PathOpenInNew);
             winDefaultBtn.Click += (_, _) => { CloseModal(); OpenExternalRequested?.Invoke(null); };
             body.Children.Add(winDefaultBtn);
 
@@ -1070,7 +1094,7 @@ public sealed class PlayerHudContent : UserControl
                     Orientation = Orientation.Horizontal,
                     Spacing = 8,
                     HorizontalAlignment = HorizontalAlignment.Center,
-                    Children = { MakeIcon(PathFolder, 16, Brushes.Black), new TextBlock { Text = "Выбрать другой видеоплеер...", VerticalAlignment = VerticalAlignment.Center } }
+                    Children = { MakeIcon(PathFolder, 16, Brushes.Black), new TextBlock { Text = Prism.Core.I18n.L10n.T("Выбрать другой видеоплеер...", "Обрати інший відеоплеєр...", "Browse video player..."), VerticalAlignment = VerticalAlignment.Center } }
                 },
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 Classes = { "accent" },
@@ -1082,7 +1106,7 @@ public sealed class PlayerHudContent : UserControl
                 var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
                 CloseModal();
                 if (storage is null) return;
-                var picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false, Title = "Выберите исполняемый файл видеоплеера" });
+                var picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false, Title = Prism.Core.I18n.L10n.T("Выберите исполняемый файл видеоплеера", "Оберіть виконуваний файл відеоплеєра", "Select video player executable") });
                 if (picked.Count > 0) OpenExternalRequested?.Invoke(picked[0].Path.LocalPath);
             };
             body.Children.Add(browseBtn);
@@ -1099,7 +1123,7 @@ public sealed class PlayerHudContent : UserControl
             if (ext is ".srt" or ".ass" or ".ssa" or ".vtt")
             {
                 AddSubtitleFileRequested?.Invoke(f.Path.LocalPath);
-                ShowFeedback($"Субтитры: {f.Name}");
+                ShowFeedback($"{Prism.Core.I18n.L10n.Current.Subtitles}: {f.Name}");
                 break;
             }
         }

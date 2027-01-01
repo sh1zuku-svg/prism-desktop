@@ -132,13 +132,14 @@ public static partial class TorrentTitleParser
         const double mb = kb * 1024.0;
         const double gb = mb * 1024.0;
         const double tb = gb * 1024.0;
+        var en = Prism.Core.I18n.L10n.CurrentLanguage == "en";
         return bytes switch
         {
-            >= (long)tb => string.Format(CultureInfo.InvariantCulture, "{0:0.00} ТБ", bytes / tb),
-            >= (long)gb => string.Format(CultureInfo.InvariantCulture, "{0:0.00} ГБ", bytes / gb),
-            >= (long)mb => string.Format(CultureInfo.InvariantCulture, "{0:0.0} МБ", bytes / mb),
-            >= (long)kb => string.Format(CultureInfo.InvariantCulture, "{0:0} КБ", bytes / kb),
-            _ => $"{bytes} Б"
+            >= (long)tb => string.Format(CultureInfo.InvariantCulture, en ? "{0:0.00} TB" : "{0:0.00} ТБ", bytes / tb),
+            >= (long)gb => string.Format(CultureInfo.InvariantCulture, en ? "{0:0.00} GB" : "{0:0.00} ГБ", bytes / gb),
+            >= (long)mb => string.Format(CultureInfo.InvariantCulture, en ? "{0:0.0} MB" : "{0:0.0} МБ", bytes / mb),
+            >= (long)kb => string.Format(CultureInfo.InvariantCulture, en ? "{0:0} KB" : "{0:0} КБ", bytes / kb),
+            _ => en ? $"{bytes} B" : $"{bytes} Б"
         };
     }
 

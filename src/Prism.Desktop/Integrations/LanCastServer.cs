@@ -154,7 +154,7 @@ public sealed class LanCastServer : IDisposable
                 var url = node?["url"]?.GetValue<string>() ?? "";
                 if (!string.IsNullOrWhiteSpace(url))
                 {
-                    var title = node?["title"]?.GetValue<string>() ?? "Видео с телефона";
+                    var title = node?["title"]?.GetValue<string>() ?? Prism.Core.I18n.L10n.T("Видео с телефона", "Відео з телефону", "Video from phone");
                     var cardId = node?["cardId"]?.GetValue<int>() ?? 0;
                     var mt = MediaTypeExtensions.FromApiValue(node?["mediaType"]?.GetValue<string>() ?? "movie");
                     var season = node?["season"]?.GetValue<int>() ?? 0;

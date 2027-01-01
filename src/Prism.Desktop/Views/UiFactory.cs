@@ -222,7 +222,7 @@ public static class UiFactory
         };
         if (onMoreClick is not null)
         {
-            var moreBtn = new Button { Content = "Ещё →", Padding = new Thickness(12, 4) };
+            var moreBtn = new Button { Content = Prism.Core.I18n.L10n.T("Ещё →", "Ще →", "More →"), Padding = new Thickness(12, 4) };
             moreBtn.Click += (_, _) => onMoreClick();
             rightActions.Children.Add(moreBtn);
         }
@@ -254,8 +254,8 @@ public static class UiFactory
         {
             Title = title,
             Content = box,
-            PrimaryButtonText = "ОК",
-            CloseButtonText = "Отмена",
+            PrimaryButtonText = "OK",
+            CloseButtonText = Prism.Core.I18n.L10n.Current.Cancel,
             DefaultButton = ContentDialogButton.Primary
         };
         var res = await dialog.ShowAsync(owner);
@@ -268,7 +268,7 @@ public static class UiFactory
         {
             Title = title,
             Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, MaxWidth = 460 },
-            CloseButtonText = "ОК"
+            CloseButtonText = "OK"
         };
         await dialog.ShowAsync(owner);
     }
@@ -302,10 +302,12 @@ public static class UiFactory
             return;
         }
 
+        var str = Prism.Core.I18n.L10n.Current;
+        var unitSec = Prism.Core.I18n.L10n.T("с", "с", "s");
         using var cts = new CancellationTokenSource();
         var titleTxt = new TextBlock { Text = file.DisplayTitle, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
         var bar = new ProgressBar { Minimum = 0, Maximum = 100, IsIndeterminate = true, Height = 6 };
-        var statsTxt = new TextBlock { Text = "Подготовка буфера TorrServer...", Opacity = 0.85, FontSize = 12 };
+        var statsTxt = new TextBlock { Text = Prism.Core.I18n.L10n.T("Подготовка буфера TorrServer...", "Підготовка буфера TorrServer...", "Preparing TorrServer buffer..."), Opacity = 0.85, FontSize = 12 };
 
         var panel = new StackPanel
         {
@@ -316,10 +318,10 @@ public static class UiFactory
 
         var dialog = new ContentDialog
         {
-            Title = "Предзагрузка торрента",
+            Title = str.TorrentPreloadTitle,
             Content = panel,
-            PrimaryButtonText = "Запустить сразу",
-            CloseButtonText = "Отмена",
+            PrimaryButtonText = str.TorrentLaunchNow,
+            CloseButtonText = str.Cancel,
             DefaultButton = ContentDialogButton.Primary
         };
 
@@ -352,11 +354,11 @@ public static class UiFactory
                         {
                             bar.IsIndeterminate = false;
                             bar.Value = st.PreloadPercent;
-                            statsTxt.Text = $"{st.PreloadPercent}% • {TorrentTitleParser.FormatBytes(st.PreloadedBytes)} / {TorrentTitleParser.FormatBytes(st.PreloadSize)} • ↓ {TorrentTitleParser.FormatBytes(st.DownloadSpeedBytesPerSec)}/с • Пиры {st.ActivePeers}/{st.TotalPeers} • Сиды {st.ConnectedSeeders} ({elapsed}с)";
+                            statsTxt.Text = $"{st.PreloadPercent}% • {TorrentTitleParser.FormatBytes(st.PreloadedBytes)} / {TorrentTitleParser.FormatBytes(st.PreloadSize)} • ↓ {TorrentTitleParser.FormatBytes(st.DownloadSpeedBytesPerSec)}/{unitSec} • {str.TorrentPeers} {st.ActivePeers}/{st.TotalPeers} • {str.TorrentSeeds} {st.ConnectedSeeders} ({elapsed}{unitSec})";
                         }
                         else
                         {
-                            statsTxt.Text = $"{st.StatString} • ↓ {TorrentTitleParser.FormatBytes(st.DownloadSpeedBytesPerSec)}/с • Пиры {st.ActivePeers}/{st.TotalPeers} ({elapsed}с)";
+                            statsTxt.Text = $"{st.StatString} • ↓ {TorrentTitleParser.FormatBytes(st.DownloadSpeedBytesPerSec)}/{unitSec} • {str.TorrentPeers} {st.ActivePeers}/{st.TotalPeers} ({elapsed}{unitSec})";
                         }
                     });
                     if (st.PreloadSize > 0 && st.PreloadedBytes >= st.PreloadSize) break;
@@ -384,15 +386,18 @@ public static class UiFactory
         Action<PluginActionItem>? onRequestPluginPick = null,
         Action? onQueued = null)
     {
-        var queryBox = new TextBox { Text = string.IsNullOrWhiteSpace(item.Title) ? item.OriginalTitle : item.Title, Watermark = "Поиск торрентов..." };
-        var searchBtn = new Button { Content = "Найти" };
+        var str = Prism.Core.I18n.L10n.Current;
+        var unitSec = Prism.Core.I18n.L10n.T("с", "с", "s");
+        var allQuality = Prism.Core.I18n.L10n.T("Все", "Усі", "All");
+        var queryBox = new TextBox { Text = string.IsNullOrWhiteSpace(item.Title) ? item.OriginalTitle : item.Title, Watermark = Prism.Core.I18n.L10n.T("Поиск торрентов...", "Пошук торентів...", "Search torrents...") };
+        var searchBtn = new Button { Content = Prism.Core.I18n.L10n.T("Найти", "Знайти", "Search") };
         var resultsPanel = new StackPanel { Spacing = 6 };
         var myTorrPanel = new StackPanel { Spacing = 6 };
         var filesPanel = new StackPanel { Spacing = 6 };
         var statusTxt = new TextBlock { Opacity = 0.8, TextWrapping = TextWrapping.Wrap };
         var qualityBox = new ComboBox
         {
-            ItemsSource = new[] { "Все", "4K", "1080p", "720p" },
+            ItemsSource = new[] { allQuality, "4K", "1080p", "720p" },
             SelectedIndex = 0,
             Width = 100
         };
@@ -403,13 +408,14 @@ public static class UiFactory
 
         var tabControl = new TabControl();
         var contentHost = new StackPanel { Spacing = 10, Width = 580, MaxHeight = 520 };
-        var queueSelectedBtn = new Button { Content = "Скачать выбранные", Classes = { "accent" }, IsVisible = false };
+        var queueSelectedBtn = new Button { Content = Prism.Core.I18n.L10n.T("Скачать выбранные", "Завантажити обрані", "Download selected"), Classes = { "accent" }, IsVisible = false };
 
+        var seasonSuffix = targetSeason is > 0 ? Prism.Core.I18n.L10n.T($" (Сезон {targetSeason})", $" (Сезон {targetSeason})", $" (Season {targetSeason})") : "";
         var dialog = new ContentDialog
         {
-            Title = $"Откуда скачать • {item.Title}" + (targetSeason is > 0 ? $" (Сезон {targetSeason})" : ""),
+            Title = $"{str.DownloadSourceTitle} • {item.Title}{seasonSuffix}",
             Content = contentHost,
-            CloseButtonText = "Закрыть"
+            CloseButtonText = str.Close
         };
 
         void ShowFilesList(TorrServerTorrent torr)
@@ -428,7 +434,7 @@ public static class UiFactory
 
             filesPanel.Children.Clear();
             var topRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            var backBtn = new Button { Content = "← Назад" };
+            var backBtn = new Button { Content = $"← {str.Back}" };
             backBtn.Click += (_, _) =>
             {
                 activeTorr = null;
@@ -436,8 +442,8 @@ public static class UiFactory
                 tabControl.IsVisible = true;
                 queueSelectedBtn.IsVisible = false;
             };
-            var allBtn = new Button { Content = $"Выбрать все ({torr.Files.Count})" };
-            var noneBtn = new Button { Content = "Сброс" };
+            var allBtn = new Button { Content = Prism.Core.I18n.L10n.T($"Выбрать все ({torr.Files.Count})", $"Вибрати всі ({torr.Files.Count})", $"Select all ({torr.Files.Count})") };
+            var noneBtn = new Button { Content = Prism.Core.I18n.L10n.T("Сброс", "Скинути", "Clear") };
             topRow.Children.Add(backBtn);
             topRow.Children.Add(allBtn);
             topRow.Children.Add(noneBtn);
@@ -459,7 +465,7 @@ public static class UiFactory
                 cb.IsCheckedChanged += (_, _) =>
                 {
                     if (cb.IsChecked == true) selectedFileIds.Add(fid); else selectedFileIds.Remove(fid);
-                    queueSelectedBtn.Content = $"Скачать выбранные ({selectedFileIds.Count})";
+                    queueSelectedBtn.Content = Prism.Core.I18n.L10n.T($"Скачать выбранные ({selectedFileIds.Count})", $"Завантажити обрані ({selectedFileIds.Count})", $"Download selected ({selectedFileIds.Count})");
                     queueSelectedBtn.IsEnabled = selectedFileIds.Count > 0;
                 };
                 checkboxes.Add((cb, f.Id));
@@ -470,7 +476,7 @@ public static class UiFactory
             listScroll.Content = cbList;
             filesPanel.Children.Add(listScroll);
 
-            queueSelectedBtn.Content = $"Скачать выбранные ({selectedFileIds.Count})";
+            queueSelectedBtn.Content = Prism.Core.I18n.L10n.T($"Скачать выбранные ({selectedFileIds.Count})", $"Завантажити обрані ({selectedFileIds.Count})", $"Download selected ({selectedFileIds.Count})");
             queueSelectedBtn.IsEnabled = selectedFileIds.Count > 0;
             queueSelectedBtn.IsVisible = true;
             tabControl.IsVisible = false;
@@ -482,7 +488,7 @@ public static class UiFactory
             var settings = container.SettingsRepo.CurrentSettings;
             if (settings.UseEmbeddedTorrServer && !container.TorrServerProcess.IsRunning)
             {
-                statusTxt.Text = "Запуск встроенного TorrServer...";
+                statusTxt.Text = Prism.Core.I18n.L10n.T("Запуск встроенного TorrServer...", "Запуск вбудованого TorrServer...", "Starting embedded TorrServer...");
                 var startRes = await container.TorrServerProcess.InstallAndStartAsync();
                 if (!startRes.Ok)
                 {
@@ -490,18 +496,18 @@ public static class UiFactory
                     return;
                 }
             }
-            statusTxt.Text = $"Получаем файлы торрента: {t.Title}...";
+            statusTxt.Text = Prism.Core.I18n.L10n.T($"Получаем файлы торрента: {t.Title}...", $"Отримуємо файли торента: {t.Title}...", $"Fetching torrent files: {t.Title}...");
             var (torr, err) = await container.TorrServer.AddAndWaitForFilesAsync(
                 t.Title,
                 string.IsNullOrWhiteSpace(t.MagnetUri) ? t.Link : t.MagnetUri,
                 TmdbApi.ImageUrl(item.PosterPath, "w300", settings),
                 item,
                 st => Dispatcher.UIThread.Post(() =>
-                    statusTxt.Text = $"{st.StatString} • ↓ {TorrentTitleParser.FormatBytes(st.DownloadSpeedBytesPerSec)}/с • Пиры {st.ActivePeers}/{st.TotalPeers}"));
+                    statusTxt.Text = $"{st.StatString} • ↓ {TorrentTitleParser.FormatBytes(st.DownloadSpeedBytesPerSec)}/{unitSec} • {str.TorrentPeers} {st.ActivePeers}/{st.TotalPeers}"));
 
             if (torr is null)
             {
-                statusTxt.Text = err ?? "Не удалось получить файлы";
+                statusTxt.Text = err ?? Prism.Core.I18n.L10n.T("Не удалось получить файлы", "Не вдалося отримати файли", "Failed to fetch files");
                 return;
             }
             statusTxt.Text = "";
@@ -512,13 +518,13 @@ public static class UiFactory
         {
             resultsPanel.Children.Clear();
             var qf = qualityBox.SelectedItem as string;
-            var filtered = qf is null or "Все"
+            var filtered = qf is null || qf == allQuality
                 ? cachedResults
                 : cachedResults.Where(x => x.Parsed.Quality.Equals(qf, StringComparison.OrdinalIgnoreCase)).ToList();
 
             if (filtered.Count == 0)
             {
-                resultsPanel.Children.Add(new TextBlock { Text = "Ничего не найдено", Opacity = 0.7 });
+                resultsPanel.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Ничего не найдено", "Нічого не знайдено", "Nothing found"), Opacity = 0.7 });
                 return;
             }
             foreach (var t in filtered.Take(40))
@@ -546,7 +552,7 @@ public static class UiFactory
 
         async void DoSearch()
         {
-            statusTxt.Text = "Поиск на трекерах...";
+            statusTxt.Text = Prism.Core.I18n.L10n.T("Поиск на трекерах...", "Пошук на трекерах...", "Searching trackers...");
             var outcome = await container.TorrentParser.SearchAsync(queryBox.Text ?? item.Title, item);
             switch (outcome)
             {
@@ -608,13 +614,13 @@ public static class UiFactory
         var pluginsPanel = new StackPanel { Spacing = 8 };
         if (pluginActions.Count == 0)
         {
-            pluginsPanel.Children.Add(new TextBlock { Text = "Нет онлайн-источников от плагинов для этой карточки.", Opacity = 0.75 });
+            pluginsPanel.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Нет онлайн-источников от плагинов для этой карточки.", "Немає онлайн-джерел від плагінів для цієї картки.", "No plugin online sources for this title."), Opacity = 0.75 });
         }
         else
         {
             pluginsPanel.Children.Add(new TextBlock
             {
-                Text = "Выберите плагин — затем выберите озвучку/серию; поток попадёт в очередь загрузки:",
+                Text = Prism.Core.I18n.L10n.T("Выберите плагин — затем выберите озвучку/серию; поток попадёт в очередь загрузки:", "Оберіть плагін — потім оберіть озвучення/серію; потік потрапить до черги завантаження:", "Choose a plugin — then select a voiceover/episode to add to downloads:"),
                 TextWrapping = TextWrapping.Wrap,
                 FontSize = 12,
                 Opacity = 0.8
@@ -631,9 +637,9 @@ public static class UiFactory
             }
         }
 
-        tabControl.Items.Add(new TabItem { Header = "Торренты", Content = torrentTabContent });
+        tabControl.Items.Add(new TabItem { Header = str.WatchTorrents, Content = torrentTabContent });
         tabControl.Items.Add(new TabItem { Header = "TorrServer", Content = myTorrTabContent });
-        tabControl.Items.Add(new TabItem { Header = "Плагины", Content = pluginsPanel });
+        tabControl.Items.Add(new TabItem { Header = Prism.Core.I18n.L10n.T("Плагины", "Плагіни", "Plugins"), Content = pluginsPanel });
         tabControl.SelectionChanged += async (_, _) =>
         {
             if (tabControl.SelectedIndex == 1)
@@ -641,7 +647,7 @@ public static class UiFactory
                 myTorrPanel.Children.Clear();
                 var list = await container.TorrServer.ListTorrentsAsync();
                 if (list.Count == 0)
-                    myTorrPanel.Children.Add(new TextBlock { Text = "Список торрентов пуст", Opacity = 0.7 });
+                    myTorrPanel.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Список торрентов пуст", "Список торентів порожній", "Torrent list is empty"), Opacity = 0.7 });
                 foreach (var torr in list)
                 {
                     var b = new Button
@@ -674,7 +680,7 @@ public static class UiFactory
                 ? preCapturedPluginPlay.Playlist
                 : new[] { new PlaybackEpisodeItem(preCapturedPluginPlay.Title, preCapturedPluginPlay.Url, targetSeason ?? 0, targetEpisode ?? 0) };
             var pluginChecks = new List<(CheckBox Cb, PlaybackEpisodeItem Ep)>();
-            filesPanel.Children.Add(new TextBlock { Text = "Выберите поток(и) плагина для скачивания:", FontWeight = FontWeight.SemiBold });
+            filesPanel.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Выберите поток(и) плагина для скачивания:", "Оберіть потік(и) плагіна для завантаження:", "Select plugin stream(s) to download:"), FontWeight = FontWeight.SemiBold });
             var sv = new ScrollViewer { MaxHeight = 300 };
             var plStack = new StackPanel { Spacing = 4 };
             foreach (var ep in epItems)
@@ -685,7 +691,7 @@ public static class UiFactory
             }
             sv.Content = plStack;
             filesPanel.Children.Add(sv);
-            var dlPluginBtn = new Button { Content = "Добавить в менеджер загрузок", Classes = { "accent" } };
+            var dlPluginBtn = new Button { Content = Prism.Core.I18n.L10n.T("Добавить в менеджер загрузок", "Додати до менеджера завантажень", "Add to Download Manager"), Classes = { "accent" } };
             dlPluginBtn.Click += async (_, _) =>
             {
                 var reqs = pluginChecks.Where(x => x.Cb.IsChecked == true).Select(x => new DownloadRequest(

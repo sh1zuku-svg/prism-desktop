@@ -61,12 +61,12 @@ public sealed class CubApi
         var email = Uri.EscapeDataString(acc.Email);
         var specs = new (string Id, string Title, string Url, MediaType Mt, bool Wide)[]
         {
-            ("cub_now", "CUB: Сейчас смотрят", $"https://tmdb.{dom}/?sort=now_playing&email={email}", MediaType.Movie, false),
-            ("cub_rel", "CUB: Свежие релизы", $"https://tmdb.{dom}/?sort=latest&email={email}", MediaType.Movie, false),
-            ("cub_fire", "CUB: Популярные в мире", $"https://tmdb.{dom}/top/fire/movie?email={email}", MediaType.Movie, false),
-            ("cub_uhd", "CUB: Новинки 4K UHD", $"https://tmdb.{dom}/?sort=latest&uhd=true&email={email}", MediaType.Movie, true),
-            ("cub_top_m", "CUB: Топ 100 фильмов", $"https://tmdb.{dom}/top/hundred/movie?email={email}", MediaType.Movie, false),
-            ("cub_top_t", "CUB: Топ 100 сериалов", $"https://tmdb.{dom}/top/hundred/tv?email={email}", MediaType.Tv, false)
+            ("cub_now", Prism.Core.I18n.L10n.T("CUB: Сейчас смотрят", "CUB: Зараз дивляться", "CUB: Now Playing"), $"https://tmdb.{dom}/?sort=now_playing&email={email}", MediaType.Movie, false),
+            ("cub_rel", Prism.Core.I18n.L10n.T("CUB: Свежие релизы", "CUB: Свіжі релізи", "CUB: Fresh Releases"), $"https://tmdb.{dom}/?sort=latest&email={email}", MediaType.Movie, false),
+            ("cub_fire", Prism.Core.I18n.L10n.T("CUB: Популярные в мире", "CUB: Популярні у світі", "CUB: Trending Worldwide"), $"https://tmdb.{dom}/top/fire/movie?email={email}", MediaType.Movie, false),
+            ("cub_uhd", Prism.Core.I18n.L10n.T("CUB: Новинки 4K UHD", "CUB: Новинки 4K UHD", "CUB: New in 4K UHD"), $"https://tmdb.{dom}/?sort=latest&uhd=true&email={email}", MediaType.Movie, true),
+            ("cub_top_m", Prism.Core.I18n.L10n.T("CUB: Топ 100 фильмов", "CUB: Топ 100 фільмів", "CUB: Top 100 Movies"), $"https://tmdb.{dom}/top/hundred/movie?email={email}", MediaType.Movie, false),
+            ("cub_top_t", Prism.Core.I18n.L10n.T("CUB: Топ 100 сериалов", "CUB: Топ 100 серіалів", "CUB: Top 100 Series"), $"https://tmdb.{dom}/top/hundred/tv?email={email}", MediaType.Tv, false)
         };
 
         var rows = await Task.WhenAll(specs.Select(async sp =>
@@ -214,21 +214,21 @@ public sealed class CubApi
         var (code, body) = await SendAsync(HttpMethod.Post, $"https://{Domain()}/api/device/add",
             new Dictionary<string, string> { ["code"] = sixDigitCode.Trim() }, ct: ct);
         if (code is < 200 or >= 300 || string.IsNullOrWhiteSpace(body))
-            return (null, "Неверный или устаревший код");
+            return (null, Prism.Core.I18n.L10n.T("Неверный или устаревший код", "Невірний або застарілий код", "Invalid or expired code"));
         var obj = JsonNode.Parse(body);
         var acc = ParseAccount(obj);
-        return acc is not null ? (acc, null) : (null, obj?.Str("text") ?? "Ошибка входа");
+        return acc is not null ? (acc, null) : (null, obj?.Str("text") ?? Prism.Core.I18n.L10n.T("Ошибка входа", "Помилка входу", "Sign-in failed"));
     }
 
     public async Task<(CubAccount? Account, string? Error)> SignInWithEmailAsync(string email, string password, CancellationToken ct = default)
     {
         var (code, body) = await SendAsync(HttpMethod.Post, $"https://{Domain()}/api/users/signin",
             new Dictionary<string, string> { ["email"] = email.Trim(), ["password"] = password }, ct: ct);
-        if (string.IsNullOrWhiteSpace(body)) return (null, "Нет ответа от сервера");
+        if (string.IsNullOrWhiteSpace(body)) return (null, Prism.Core.I18n.L10n.T("Нет ответа от сервера", "Немає відповіді від сервера", "No response from server"));
         var obj = JsonNode.Parse(body);
         var acc = ParseAccount(obj);
         if (code is >= 200 and < 300 && acc is not null) return (acc, null);
-        return (null, obj?.Str("text") ?? "Неверный email или пароль");
+        return (null, obj?.Str("text") ?? Prism.Core.I18n.L10n.T("Неверный email или пароль", "Невірний email або пароль", "Invalid email or password"));
     }
 
     public async Task SignOutAsync(CancellationToken ct = default)
@@ -391,15 +391,15 @@ public sealed class CubApi
         var results = root.Arr("results");
         if (results is { Count: > 0 })
         {
-            return results.Select(g => new CubExtensionGroup(g?.Str("title") ?? "Расширения", MapItems(g?.Arr("results"))))
+            return results.Select(g => new CubExtensionGroup(g?.Str("title") ?? Prism.Core.I18n.L10n.T("Расширения", "Розширення", "Extensions"), MapItems(g?.Arr("results"))))
                 .Where(g => g.Items.Count > 0).ToList();
         }
 
         var groups = new List<CubExtensionGroup>();
         var best = MapItems(root.Arr("best"));
-        if (best.Count > 0) groups.Add(new CubExtensionGroup("Популярные", best));
+        if (best.Count > 0) groups.Add(new CubExtensionGroup(Prism.Core.I18n.L10n.T("Популярные", "Популярні", "Popular"), best));
         var plugins = MapItems(root.Arr("plugins"));
-        if (plugins.Count > 0) groups.Add(new CubExtensionGroup("Все плагины", plugins));
+        if (plugins.Count > 0) groups.Add(new CubExtensionGroup(Prism.Core.I18n.L10n.T("Все плагины", "Усі плагіни", "All plugins"), plugins));
         return groups;
     }
 

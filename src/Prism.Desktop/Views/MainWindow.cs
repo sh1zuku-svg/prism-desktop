@@ -125,7 +125,7 @@ public sealed class MainWindow : AppWindow
 
         _titleSearchBox = new TextBox
         {
-            Watermark = "Поиск фильмов, сериалов, персон... (Ctrl+F)",
+            Watermark = Prism.Core.I18n.L10n.T("Поиск фильмов, сериалов, персон... (Ctrl+F)", "Пошук фільмів, серіалів, персон... (Ctrl+F)", "Search movies, series, people... (Ctrl+F)"),
             Width = 380,
             Height = 32,
             FontSize = 12,
@@ -155,23 +155,44 @@ public sealed class MainWindow : AppWindow
             }
         };
 
-        var navHome = new NavigationViewItem { Content = "Главная", Tag = "home", IconSource = new SymbolIconSource { Symbol = Symbol.Home } };
-        var navCatalog = new NavigationViewItem { Content = "Каталог", Tag = "catalog", IconSource = new SymbolIconSource { Symbol = Symbol.Library } };
-        var navSearch = new NavigationViewItem { Content = "Поиск", Tag = "search", IconSource = new SymbolIconSource { Symbol = Symbol.Find } };
-        var navTorrents = new NavigationViewItem { Content = "Торренты", Tag = "torrents", IconSource = new SymbolIconSource { Symbol = Symbol.Download } };
-        var navBookmarks = new NavigationViewItem { Content = "Закладки", Tag = "bookmarks", IconSource = new SymbolIconSource { Symbol = Symbol.Bookmark } };
+        var s0 = Prism.Core.I18n.L10n.Current;
+        var navHome = new NavigationViewItem { Content = s0.NavHome, Tag = "home", IconSource = new SymbolIconSource { Symbol = Symbol.Home } };
+        var navCatalog = new NavigationViewItem { Content = s0.NavCatalog, Tag = "catalog", IconSource = new SymbolIconSource { Symbol = Symbol.Library } };
+        var navSearch = new NavigationViewItem { Content = s0.NavSearch, Tag = "search", IconSource = new SymbolIconSource { Symbol = Symbol.Find } };
+        var navTorrents = new NavigationViewItem { Content = s0.WatchTorrents, Tag = "torrents", IconSource = new SymbolIconSource { Symbol = Symbol.Download } };
+        var navBookmarks = new NavigationViewItem { Content = s0.NavBookmarks, Tag = "bookmarks", IconSource = new SymbolIconSource { Symbol = Symbol.Bookmark } };
         var navDownloads = new NavigationViewItem
         {
-            Content = "Загрузки",
+            Content = s0.NavDownloads,
             Tag = "downloads",
             IconSource = new SymbolIconSource { Symbol = Symbol.SaveLocal },
             InfoBadge = _downloadsBadge
         };
         var navMyTorrents = new NavigationViewItem { Content = "TorrServer", Tag = "mytorrents", IconSource = new SymbolIconSource { Symbol = Symbol.Globe } };
-        var navPlugins = new NavigationViewItem { Content = "Плагины", Tag = "extensions", IconSource = new SymbolIconSource { Symbol = Symbol.AllApps }, IsVisible = OperatingSystem.IsWindows() };
+        var navPlugins = new NavigationViewItem { Content = Prism.Core.I18n.L10n.T("Плагины", "Плагіни", "Plugins"), Tag = "extensions", IconSource = new SymbolIconSource { Symbol = Symbol.AllApps }, IsVisible = OperatingSystem.IsWindows() };
 
-        var navAccount = new NavigationViewItem { Content = "Аккаунт CUB", Tag = "account", IconSource = new SymbolIconSource { Symbol = Symbol.Contact } };
-        var navSettings = new NavigationViewItem { Content = "Настройки", Tag = "settings", IconSource = new SymbolIconSource { Symbol = Symbol.Settings } };
+        var navAccount = new NavigationViewItem { Content = s0.NavAccount, Tag = "account", IconSource = new SymbolIconSource { Symbol = Symbol.Contact } };
+        var navSettings = new NavigationViewItem { Content = s0.NavSettings, Tag = "settings", IconSource = new SymbolIconSource { Symbol = Symbol.Settings } };
+
+        Prism.Core.I18n.L10n.LanguageChanged += () => Dispatcher.UIThread.Post(() =>
+        {
+            var cur = Prism.Core.I18n.L10n.Current;
+            _titleSearchBox.Watermark = Prism.Core.I18n.L10n.T("Поиск фильмов, сериалов, персон... (Ctrl+F)", "Пошук фільмів, серіалів, персон... (Ctrl+F)", "Search movies, series, people... (Ctrl+F)");
+            navHome.Content = cur.NavHome;
+            navCatalog.Content = cur.NavCatalog;
+            navSearch.Content = cur.NavSearch;
+            navTorrents.Content = cur.WatchTorrents;
+            navBookmarks.Content = cur.NavBookmarks;
+            navDownloads.Content = cur.NavDownloads;
+            navPlugins.Content = Prism.Core.I18n.L10n.T("Плагины", "Плагіни", "Plugins");
+            navAccount.Content = cur.NavAccount;
+            navSettings.Content = cur.NavSettings;
+            _ = RefreshTorrStatusAsync();
+            if (_activePlayer is null && _currentFactory is not null)
+            {
+                _contentHost.Content = _currentFactory();
+            }
+        });
 
         _nav = new NavigationView
         {
@@ -382,7 +403,7 @@ public sealed class MainWindow : AppWindow
                     req.MediaType,
                     null);
                 OpenPlayer(req.Url, req.Title, q);
-                ShowToast($"Принято с телефона: {req.Title}");
+                ShowToast(Prism.Core.I18n.L10n.T($"Принято с телефона: {req.Title}", $"Отримано з телефону: {req.Title}", $"Received from phone: {req.Title}"));
             });
         if (_c.SettingsRepo.CurrentSettings.LanReceiverEnabled)
         {
@@ -407,8 +428,12 @@ public sealed class MainWindow : AppWindow
         var status = await _c.TorrServer.CheckStatusAsync();
         var ok = status.Connected;
         _torrDot.Background = new SolidColorBrush(Color.Parse(ok ? "#34D399" : "#F87171"));
-        var mode = _c.SettingsRepo.CurrentSettings.UseEmbeddedTorrServer ? "Локальный" : "Внешний";
-        _torrLabel.Text = ok ? $"TorrServer • {mode}" : "TorrServer выкл";
+        var mode = _c.SettingsRepo.CurrentSettings.UseEmbeddedTorrServer
+            ? Prism.Core.I18n.L10n.T("Локальный", "Локальний", "Local")
+            : Prism.Core.I18n.L10n.T("Внешний", "Зовнішній", "External");
+        _torrLabel.Text = ok
+            ? $"TorrServer • {mode}"
+            : Prism.Core.I18n.L10n.T("TorrServer выкл", "TorrServer вимкн", "TorrServer off");
     }
 
     private async Task UpdateBadgesAsync()
@@ -566,7 +591,7 @@ public sealed class MainWindow : AppWindow
         var s = _c.SettingsRepo.CurrentSettings;
         if (s.UseExternalPlayer && ExternalPlayerService.Launch(url, title, s.ExternalPlayerPath))
         {
-            ShowToast($"Запуск во внешнем плеере: {title}");
+            ShowToast(Prism.Core.I18n.L10n.T($"Запуск во внешнем плеере: {title}", $"Запуск у зовнішньому плеєрі: {title}", $"Opening in external player: {title}"));
             _discord.SetWatching(title);
             return;
         }
@@ -607,7 +632,7 @@ public sealed class MainWindow : AppWindow
         _titleSearchBox.IsVisible = true;
         _headerTitleTxt.Text = "Prism";
         _backBtn.IsEnabled = _backStack.Count > 0;
-        _discord.SetBrowsing("В каталоге Prism");
+        _discord.SetBrowsing(Prism.Core.I18n.L10n.T("В каталоге Prism", "У каталозі Prism", "Browsing Prism catalog"));
     }
 
     private void SetPipMode(bool pip)
@@ -670,17 +695,17 @@ public sealed class MainWindow : AppWindow
         {
             if (arg.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase))
             {
-                ShowToast("Добавление magnet-ссылки в TorrServer...");
+                ShowToast(Prism.Core.I18n.L10n.T("Добавление magnet-ссылки в TorrServer...", "Додавання magnet-посилання до TorrServer...", "Adding magnet link to TorrServer..."));
                 var (torrent, _) = await _c.TorrServer.AddAndWaitForFilesAsync(arg, "Magnet", "", null);
                 if (torrent is not null)
                 {
                     NavigateTo(() => new MyTorrentsView(_c, OpenPlayer), pushBack: false, navTag: "mytorrents");
-                    ShowToast($"Торрент добавлен: {torrent.Title}");
+                    ShowToast(Prism.Core.I18n.L10n.T($"Торрент добавлен: {torrent.Title}", $"Торент додано: {torrent.Title}", $"Torrent added: {torrent.Title}"));
                 }
             }
             else if (File.Exists(arg) && arg.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase))
             {
-                ShowToast($"Открытие {Path.GetFileName(arg)}...");
+                ShowToast(Prism.Core.I18n.L10n.T($"Открытие {Path.GetFileName(arg)}...", $"Відкриття {Path.GetFileName(arg)}...", $"Opening {Path.GetFileName(arg)}..."));
                 NavigateTo(() => new MyTorrentsView(_c, OpenPlayer), pushBack: false, navTag: "mytorrents");
             }
         }
@@ -790,10 +815,10 @@ public sealed class MainWindow : AppWindow
 
         var dlg = new ContentDialog
         {
-            Title = string.IsNullOrWhiteSpace(modal.Title) ? "Выбор" : modal.Title,
+            Title = string.IsNullOrWhiteSpace(modal.Title) ? Prism.Core.I18n.L10n.T("Выбор", "Вибір", "Select") : modal.Title,
             Content = panel,
-            PrimaryButtonText = "Выбрать",
-            CloseButtonText = "Закрыть"
+            PrimaryButtonText = Prism.Core.I18n.L10n.T("Выбрать", "Обрати", "Select"),
+            CloseButtonText = Prism.Core.I18n.L10n.Current.Close
         };
 
         var result = await dlg.ShowAsync(this);
@@ -814,23 +839,23 @@ public sealed class MainWindow : AppWindow
         var rel = result.LatestRelease;
         if (rel is null) return;
 
-        var status = new TextBlock { Text = $"Доступна версия v{rel.VersionName} (текущая v{result.CurrentVersion})", FontWeight = FontWeight.SemiBold };
+        var status = new TextBlock { Text = Prism.Core.I18n.L10n.T($"Доступна версия v{rel.VersionName} (текущая v{result.CurrentVersion})", $"Доступна версія v{rel.VersionName} (поточна v{result.CurrentVersion})", $"Version v{rel.VersionName} available (current v{result.CurrentVersion})"), FontWeight = FontWeight.SemiBold };
         var notes = new ScrollViewer
         {
             MaxHeight = 260,
             Content = new TextBlock
             {
-                Text = string.IsNullOrWhiteSpace(rel.Body) ? "Исправления и улучшения производительности." : rel.Body,
+                Text = string.IsNullOrWhiteSpace(rel.Body) ? Prism.Core.I18n.L10n.T("Исправления и улучшения производительности.", "Виправлення та покращення продуктивності.", "Bug fixes and performance improvements.") : rel.Body,
                 TextWrapping = TextWrapping.Wrap
             }
         };
 
         var dlg = new ContentDialog
         {
-            Title = $"Обновление Prism Desktop {rel.TagName}",
+            Title = Prism.Core.I18n.L10n.T($"Обновление Prism Desktop {rel.TagName}", $"Оновлення Prism Desktop {rel.TagName}", $"Prism Desktop Update {rel.TagName}"),
             Content = new StackPanel { Spacing = 10, Children = { status, notes } },
-            PrimaryButtonText = rel.InstallerDownloadUrl is not null ? "Скачать и установить" : "Открыть GitHub",
-            CloseButtonText = "Позже"
+            PrimaryButtonText = rel.InstallerDownloadUrl is not null ? Prism.Core.I18n.L10n.T("Скачать и установить", "Завантажити та встановити", "Download & Install") : Prism.Core.I18n.L10n.T("Открыть GitHub", "Відкрити GitHub", "Open GitHub"),
+            CloseButtonText = Prism.Core.I18n.L10n.T("Позже", "Пізніше", "Later")
         };
 
         var answer = await dlg.ShowAsync(this);
@@ -842,7 +867,7 @@ public sealed class MainWindow : AppWindow
             return;
         }
 
-        ShowToast($"Загрузка {rel.InstallerName ?? "обновления"}...");
+        ShowToast(Prism.Core.I18n.L10n.T($"Загрузка {rel.InstallerName ?? "обновления"}...", $"Завантаження {rel.InstallerName ?? "оновлення"}...", $"Downloading {rel.InstallerName ?? "update"}..."));
         var path = await _c.Updater.DownloadUpdateAsync(rel);
         if (string.IsNullOrWhiteSpace(path))
         {

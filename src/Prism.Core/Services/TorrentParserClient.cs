@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Prism.Core.Data;
+using Prism.Core.I18n;
 using Prism.Core.Models;
 
 namespace Prism.Core.Services;
@@ -12,14 +13,14 @@ public sealed partial class TorrentParserClient
     public const string BrowserUserAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-    public static readonly IReadOnlyList<TorrentPreset> JackettPresets = new TorrentPreset[]
+    public static IReadOnlyList<TorrentPreset> JackettPresets => new TorrentPreset[]
     {
-        new("jacred_combo", "JacRed Комбо", "jac-red.ru + jac.red (без ключа)", "https://jac-red.ru", "", "https://jac.red", "", LinkUseMode.Both),
-        new("jac_red_ru", "jac-red.ru", "Популярный публичный JacRed", "https://jac-red.ru", ""),
-        new("jac_red", "jac.red", "Зеркало JacRed", "https://jac.red", ""),
-        new("viewbox", "ViewBox JacRed", "Требует ключ viewbox", "https://jacred.viewbox.dev", "viewbox"),
-        new("jacred_pro", "jacred.pro", "Резервный JacRed", "https://jacred.pro", ""),
-        new("local_jackett", "Локальный Jackett", "http://192.168.1.100:9117", "http://192.168.1.100:9117", "")
+        new("jacred_combo", L10n.T("JacRed Комбо", "JacRed Комбо", "JacRed Combo"), L10n.T("jac-red.ru + jac.red (без ключа)", "jac-red.ru + jac.red (без ключа)", "jac-red.ru + jac.red (no key)"), "https://jac-red.ru", "", "https://jac.red", "", LinkUseMode.Both),
+        new("jac_red_ru", "jac-red.ru", L10n.T("Популярный публичный JacRed", "Популярний публічний JacRed", "Popular public JacRed"), "https://jac-red.ru", ""),
+        new("jac_red", "jac.red", L10n.T("Зеркало JacRed", "Дзеркало JacRed", "JacRed mirror"), "https://jac.red", ""),
+        new("viewbox", "ViewBox JacRed", L10n.T("Требует ключ viewbox", "Потребує ключ viewbox", "Requires viewbox key"), "https://jacred.viewbox.dev", "viewbox"),
+        new("jacred_pro", "jacred.pro", L10n.T("Резервный JacRed", "Резервний JacRed", "Backup JacRed"), "https://jacred.pro", ""),
+        new("local_jackett", L10n.T("Локальный Jackett", "Локальний Jackett", "Local Jackett"), "http://192.168.1.100:9117", "http://192.168.1.100:9117", "")
     };
 
     private readonly HttpClient _http;
@@ -51,7 +52,7 @@ public sealed partial class TorrentParserClient
             ParserType.Jackett => await SearchJackettAsync(query, movie, clarification, s, viewed, cts.Token),
             ParserType.Prowlarr => await SearchProwlarrAsync(query, movie, clarification, s, viewed, cts.Token),
             ParserType.TorrServer => await SearchTorrServerAsync(query, s, viewed, cts.Token),
-            _ => new SearchOutcome.Error("Неизвестный парсер")
+            _ => new SearchOutcome.Error(L10n.T("Неизвестный парсер", "Невідомий парсер", "Unknown parser"))
         };
     }
 
@@ -59,7 +60,7 @@ public sealed partial class TorrentParserClient
         string query, MediaItem? movie, bool clarification, AppSettings s, HashSet<string> viewed, CancellationToken ct)
     {
         var endpoints = CollectLinks(s.JackettUrl, s.JackettKey, s.JackettUrlTwo, s.JackettKeyTwo, s.ParserUseLink);
-        if (endpoints.Count == 0) return new SearchOutcome.Error("Укажите URL Jackett/JacRed в настройках");
+        if (endpoints.Count == 0) return new SearchOutcome.Error(L10n.T("Укажите URL Jackett/JacRed в настройках", "Вкажіть URL Jackett/JacRed у налаштуваннях", "Specify Jackett/JacRed URL in Settings"));
 
         var all = new List<TorrentResult>();
         string? lastErr = null;
@@ -164,7 +165,7 @@ public sealed partial class TorrentParserClient
         string query, MediaItem? movie, bool clarification, AppSettings s, HashSet<string> viewed, CancellationToken ct)
     {
         var endpoints = CollectLinks(s.ProwlarrUrl, s.ProwlarrKey, s.ProwlarrUrlTwo, s.ProwlarrKeyTwo, s.ParserUseLink);
-        if (endpoints.Count == 0) return new SearchOutcome.Error("Укажите URL Prowlarr в настройках");
+        if (endpoints.Count == 0) return new SearchOutcome.Error(L10n.T("Укажите URL Prowlarr в настройках", "Вкажіть URL Prowlarr у налаштуваннях", "Specify Prowlarr URL in Settings"));
 
         var all = new List<TorrentResult>();
         string? lastErr = null;
@@ -224,7 +225,7 @@ public sealed partial class TorrentParserClient
         string query, AppSettings s, HashSet<string> viewed, CancellationToken ct)
     {
         var baseUrl = JsonHelpers.NormalizeBaseUrl(s.ActiveTorrServerUrl);
-        if (string.IsNullOrWhiteSpace(baseUrl)) return new SearchOutcome.Error("TorrServer не настроен");
+        if (string.IsNullOrWhiteSpace(baseUrl)) return new SearchOutcome.Error(L10n.T("TorrServer не настроен", "TorrServer не налаштований", "TorrServer is not configured"));
 
         var paths = s.TorrserverSearchType switch
         {

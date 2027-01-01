@@ -51,7 +51,7 @@ public sealed class TorrServerProcessManager : IDisposable
             var targetAssetName = OperatingSystem.IsWindows() ? "TorrServer-windows-amd64.exe" : "TorrServer-linux-amd64";
             var asset = assets?.FirstOrDefault(a => string.Equals(a?.Str("name"), targetAssetName, StringComparison.OrdinalIgnoreCase));
             var dlUrl = asset?.Str("browser_download_url");
-            if (string.IsNullOrWhiteSpace(dlUrl)) return (false, $"Бинарник {targetAssetName} не найден в релизе YouROK/TorrServer");
+            if (string.IsNullOrWhiteSpace(dlUrl)) return (false, Prism.Core.I18n.L10n.T($"Бинарник {targetAssetName} не найден в релизе YouROK/TorrServer", $"Бінарник {targetAssetName} не знайдено у релізі YouROK/TorrServer", $"Binary {targetAssetName} not found in YouROK/TorrServer release"));
 
             var total = asset?.Long("size") ?? 0L;
             using var binResp = await _http.GetAsync(dlUrl, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -83,7 +83,7 @@ public sealed class TorrServerProcessManager : IDisposable
                     UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
             }
             StateChanged?.Invoke();
-            return (true, "TorrServer установлен");
+            return (true, Prism.Core.I18n.L10n.T("TorrServer установлен", "TorrServer встановлено", "TorrServer installed"));
         }
         catch (Exception ex)
         {
@@ -93,8 +93,8 @@ public sealed class TorrServerProcessManager : IDisposable
 
     public async Task<(bool Ok, string Message)> StartAsync(CancellationToken ct = default)
     {
-        if (IsRunning) return (true, "Уже запущен");
-        if (!IsBinaryInstalled) return (false, "TorrServer ещё не установлен");
+        if (IsRunning) return (true, Prism.Core.I18n.L10n.T("Уже запущен", "Вже запущено", "Already running"));
+        if (!IsBinaryInstalled) return (false, Prism.Core.I18n.L10n.T("TorrServer ещё не установлен", "TorrServer ще не встановлено", "TorrServer is not installed yet"));
 
         try
         {
@@ -114,7 +114,7 @@ public sealed class TorrServerProcessManager : IDisposable
             };
 
             _process = Process.Start(psi);
-            if (_process is null) return (false, "Не удалось запустить процесс TorrServer");
+            if (_process is null) return (false, Prism.Core.I18n.L10n.T("Не удалось запустить процесс TorrServer", "Не вдалося запустити процес TorrServer", "Failed to start TorrServer process"));
             _process.EnableRaisingEvents = true;
             _process.Exited += (_, _) => StateChanged?.Invoke();
 
@@ -128,7 +128,7 @@ public sealed class TorrServerProcessManager : IDisposable
                     if (ping.IsSuccessStatusCode)
                     {
                         StateChanged?.Invoke();
-                        return (true, $"Запущен на порту {port}");
+                        return (true, Prism.Core.I18n.L10n.T($"Запущен на порту {port}", $"Запущено на порту {port}", $"Running on port {port}"));
                     }
                 }
                 catch { /* keep polling */ }
@@ -136,7 +136,7 @@ public sealed class TorrServerProcessManager : IDisposable
             }
 
             StateChanged?.Invoke();
-            return (true, $"Процесс запущен (порт {port})");
+            return (true, Prism.Core.I18n.L10n.T($"Процесс запущен (порт {port})", $"Процес запущено (порт {port})", $"Process started (port {port})"));
         }
         catch (Exception ex)
         {

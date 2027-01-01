@@ -35,16 +35,17 @@ public sealed class DownloadsView : UserControl
         _onOpenDetail = onOpenDetail;
         _onPlayLocal = onPlayLocal;
 
-        var pauseAllBtn = new Button { Content = "⏸ Пауза всем" };
+        var str = Prism.Core.I18n.L10n.Current;
+        var pauseAllBtn = new Button { Content = Prism.Core.I18n.L10n.T("⏸ Пауза всем", "⏸ Пауза всім", "⏸ Pause all") };
         pauseAllBtn.Click += async (_, _) => await _container.DownloadManager.PauseAllAsync();
 
-        var resumeAllBtn = new Button { Content = "▶ Возобновить" };
+        var resumeAllBtn = new Button { Content = Prism.Core.I18n.L10n.T("▶ Возобновить", "▶ Відновити", "▶ Resume all") };
         resumeAllBtn.Click += async (_, _) => await _container.DownloadManager.ResumeAllAsync();
 
-        var folderBtn = new Button { Content = "📁 Папка загрузок" };
+        var folderBtn = new Button { Content = Prism.Core.I18n.L10n.T("📁 Папка загрузок", "📁 Папка завантажень", "📁 Downloads folder") };
         folderBtn.Click += (_, _) => UiFactory.OpenInExplorer(_container.DownloadManager.DownloadsDir());
 
-        var clearBtn = new Button { Content = "🗑 Очистить готовые" };
+        var clearBtn = new Button { Content = Prism.Core.I18n.L10n.T("🗑 Очистить готовые", "🗑 Очистити готові", "🗑 Clear completed") };
         clearBtn.Click += async (_, _) => await _container.DownloadManager.ClearCompletedAsync(deleteFiles: false);
 
         var actionsRow = new StackPanel
@@ -64,7 +65,7 @@ public sealed class DownloadsView : UserControl
                 Spacing = 12,
                 Children =
                 {
-                    new TextBlock { Text = "Менеджер загрузок", FontSize = 24, FontWeight = FontWeight.Bold },
+                    new TextBlock { Text = str.DownloadsTitle, FontSize = 24, FontWeight = FontWeight.Bold },
                     UiFactory.SurfaceCard(_storageTxt, padding: 14),
                     actionsRow,
                     _filtersRow,
@@ -82,7 +83,14 @@ public sealed class DownloadsView : UserControl
     private void RenderFilterPills()
     {
         _filtersRow.Children.Clear();
-        foreach (var (key, label) in new[] { ("ALL", "Все"), ("ACTIVE", "Активные"), ("COMPLETED", "Готовые"), ("FAILED", "Ошибки") })
+        var items = new[]
+        {
+            ("ALL", Prism.Core.I18n.L10n.T("Все", "Усі", "All")),
+            ("ACTIVE", Prism.Core.I18n.L10n.T("Активные", "Активні", "Active")),
+            ("COMPLETED", Prism.Core.I18n.L10n.T("Готовые", "Готові", "Completed")),
+            ("FAILED", Prism.Core.I18n.L10n.T("Ошибки", "Помилки", "Failed"))
+        };
+        foreach (var (key, label) in items)
         {
             var b = new Button { Content = label, Classes = { "pill-tab" } };
             if (_filter == key) b.Classes.Add("accent");
@@ -106,11 +114,14 @@ public sealed class DownloadsView : UserControl
 
         Dispatcher.UIThread.Post(() =>
         {
-            _storageTxt.Text = $"Занято Prism: {TorrentTitleParser.FormatBytes(stats.UsedBytes)}  •  Свободно на диске: {TorrentTitleParser.FormatBytes(stats.AvailableBytes)}  •  Активных: {stats.ActiveCount}  •  Готово: {stats.CompletedCount}";
+            _storageTxt.Text = Prism.Core.I18n.L10n.T(
+                $"Занято Prism: {TorrentTitleParser.FormatBytes(stats.UsedBytes)}  •  Свободно на диске: {TorrentTitleParser.FormatBytes(stats.AvailableBytes)}  •  Активных: {stats.ActiveCount}  •  Готово: {stats.CompletedCount}",
+                $"Зайнято Prism: {TorrentTitleParser.FormatBytes(stats.UsedBytes)}  •  Вільно на диску: {TorrentTitleParser.FormatBytes(stats.AvailableBytes)}  •  Активних: {stats.ActiveCount}  •  Готово: {stats.CompletedCount}",
+                $"Used by Prism: {TorrentTitleParser.FormatBytes(stats.UsedBytes)}  •  Disk free: {TorrentTitleParser.FormatBytes(stats.AvailableBytes)}  •  Active: {stats.ActiveCount}  •  Completed: {stats.CompletedCount}");
             _listPanel.Children.Clear();
             if (shown.Count == 0)
             {
-                _listPanel.Children.Add(new TextBlock { Text = "Список загрузок пуст.", Opacity = 0.7 });
+                _listPanel.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.Current.DownloadsEmpty, Opacity = 0.7 });
                 return;
             }
 
@@ -124,6 +135,8 @@ public sealed class DownloadsView : UserControl
 
     private Control BuildDownloadCard(DownloadEntity d, AppSettings s)
     {
+        var str = Prism.Core.I18n.L10n.Current;
+        var unitSec = Prism.Core.I18n.L10n.T("с", "с", "s");
         var pct = d.TotalBytes > 0
             ? Math.Clamp((int)((d.BytesDownloaded * 100L) / d.TotalBytes), 0, 100)
             : (d.IsHls && d.HlsSegmentsTotal > 0 ? Math.Clamp((d.HlsSegmentsDone * 100) / d.HlsSegmentsTotal, 0, 100) : (int?)null);
@@ -134,12 +147,12 @@ public sealed class DownloadsView : UserControl
 
         var statusLabel = d.Status switch
         {
-            DownloadStatus.Completed => "Готово",
-            DownloadStatus.Paused => "Пауза",
-            DownloadStatus.Queued => "В очереди",
-            DownloadStatus.Failed => $"Ошибка: {d.ErrorMessage}",
-            DownloadStatus.Cancelled => "Отменено",
-            _ => "Загружается"
+            DownloadStatus.Completed => str.DownloadDone,
+            DownloadStatus.Paused => str.DownloadPaused,
+            DownloadStatus.Queued => str.DownloadQueued,
+            DownloadStatus.Failed => $"{str.DownloadFailed}: {d.ErrorMessage}",
+            DownloadStatus.Cancelled => Prism.Core.I18n.L10n.T("Отменено", "Скасовано", "Cancelled"),
+            _ => str.DownloadRunning
         };
 
         var parts = new List<string> { statusLabel };
@@ -151,7 +164,7 @@ public sealed class DownloadsView : UserControl
                 : $"{TorrentTitleParser.FormatBytes(d.BytesDownloaded)} / {TorrentTitleParser.FormatBytes(d.TotalBytes)}");
         }
         if (d.Status == DownloadStatus.Downloading && d.SpeedBytesPerSec > 0)
-            parts.Add($"↓ {TorrentTitleParser.FormatBytes(d.SpeedBytesPerSec)}/с");
+            parts.Add($"↓ {TorrentTitleParser.FormatBytes(d.SpeedBytesPerSec)}/{unitSec}");
         if (!string.IsNullOrWhiteSpace(eta)) parts.Add($"~{eta}");
         if (d.IsHls && d.HlsSegmentsTotal > 0 && d.Status == DownloadStatus.Downloading)
             parts.Add($"({d.HlsSegmentsDone}/{d.HlsSegmentsTotal})");
@@ -159,27 +172,27 @@ public sealed class DownloadsView : UserControl
         var btnStack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         if (d.Status is DownloadStatus.Downloading or DownloadStatus.Queued)
         {
-            var b = new Button { Content = "⏸ Пауза" };
+            var b = new Button { Content = $"⏸ {str.DownloadPaused}" };
             b.Click += async (_, _) => await _container.DownloadManager.PauseAsync(d.Id);
             btnStack.Children.Add(b);
         }
         else if (d.Status is DownloadStatus.Paused or DownloadStatus.Failed)
         {
-            var b = new Button { Content = d.Status == DownloadStatus.Failed ? "↻ Повтор" : "▶ Продолжить", Classes = { "accent" } };
+            var b = new Button { Content = d.Status == DownloadStatus.Failed ? $"↻ {str.Retry}" : Prism.Core.I18n.L10n.T("▶ Продолжить", "▶ Продовжити", "▶ Resume"), Classes = { "accent" } };
             b.Click += async (_, _) => await _container.DownloadManager.ResumeAsync(d.Id);
             btnStack.Children.Add(b);
         }
         else if (d.Status == DownloadStatus.Completed)
         {
-            var playBtn = new Button { Content = "▶ Смотреть", Classes = { "accent" } };
+            var playBtn = new Button { Content = Prism.Core.I18n.L10n.T("▶ Смотреть", "▶ Дивитися", "▶ Watch"), Classes = { "accent" } };
             playBtn.Click += (_, _) => _onPlayLocal(
                 d.FilePath,
                 d.Title,
                 new PlaybackQueueContext("", new[] { new PlaybackEpisodeItem(d.Title, d.FilePath, d.Season, d.Episode) }, 0, d.CardId, d.MediaType, d.PosterPath));
             var extBtn = new Button { Content = "↗" };
-            ToolTip.SetTip(extBtn, "Открыть во внешнем плеере");
+            ToolTip.SetTip(extBtn, Prism.Core.I18n.L10n.T("Открыть во внешнем плеере", "Відкрити у зовнішньому плеєрі", "Open in external player"));
             extBtn.Click += (_, _) => ExternalPlayerService.Launch(d.FilePath, d.Title, _container.SettingsRepo.CurrentSettings.ExternalPlayerPath);
-            var expBtn = new Button { Content = "📁 В папке" };
+            var expBtn = new Button { Content = Prism.Core.I18n.L10n.T("📁 В папке", "📁 У папці", "📁 Open folder") };
             expBtn.Click += (_, _) => UiFactory.OpenInExplorer(d.FilePath);
             btnStack.Children.Add(playBtn);
             btnStack.Children.Add(extBtn);
@@ -188,7 +201,7 @@ public sealed class DownloadsView : UserControl
 
         if (d.CardId > 0)
         {
-            var cardBtn = new Button { Content = "Карточка" };
+            var cardBtn = new Button { Content = Prism.Core.I18n.L10n.T("Карточка", "Картка", "Details") };
             cardBtn.Click += (_, _) => _onOpenDetail(d.MediaType, d.CardId);
             btnStack.Children.Add(cardBtn);
         }
@@ -229,9 +242,12 @@ public sealed class DownloadsView : UserControl
 
     private static string FormatEta(long sec)
     {
-        if (sec >= 3600) return $"{sec / 3600}ч {(sec % 3600) / 60}м";
-        if (sec >= 60) return $"{sec / 60}м {sec % 60}с";
-        return $"{sec}с";
+        var h = Prism.Core.I18n.L10n.T("ч", "г", "h");
+        var m = Prism.Core.I18n.L10n.T("м", "хв", "m");
+        var s = Prism.Core.I18n.L10n.T("с", "с", "s");
+        if (sec >= 3600) return $"{sec / 3600}{h} {(sec % 3600) / 60}{m}";
+        if (sec >= 60) return $"{sec / 60}{m} {sec % 60}{s}";
+        return $"{sec}{s}";
     }
 }
 
@@ -254,7 +270,7 @@ public sealed class BookmarksView : UserControl
 
         RenderCategoryTabs();
 
-        var clearHistBtn = new Button { Content = "Очистить категорию" };
+        var clearHistBtn = new Button { Content = Prism.Core.I18n.L10n.T("Очистить категорию", "Очистити категорію", "Clear category") };
         clearHistBtn.Click += async (_, _) =>
         {
             await _container.Database.ClearBookmarksByTypeAsync(_activeType);
@@ -262,7 +278,7 @@ public sealed class BookmarksView : UserControl
         };
 
         var headerDock = new DockPanel { LastChildFill = false };
-        var titleBlock = new TextBlock { Text = "Закладки и История", FontSize = 24, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
+        var titleBlock = new TextBlock { Text = Prism.Core.I18n.L10n.T("Закладки и История", "Закладки та Історія", "Bookmarks & History"), FontSize = 24, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(titleBlock, Dock.Left);
         DockPanel.SetDock(clearHistBtn, Dock.Right);
         headerDock.Children.Add(titleBlock);
@@ -292,7 +308,7 @@ public sealed class BookmarksView : UserControl
     private void RenderCategoryTabs()
     {
         _tabs.Children.Clear();
-        foreach (var (key, label) in BookmarkTypes.UserCategories.Append((BookmarkTypes.History, "История")))
+        foreach (var (key, label) in BookmarkTypes.UserCategories.Append((BookmarkTypes.History, Prism.Core.I18n.L10n.T("История", "Історія", "History"))))
         {
             var btn = new Button { Content = label, Classes = { "pill-tab" } };
             if (_activeType == key) btn.Classes.Add("accent");
@@ -311,7 +327,7 @@ public sealed class BookmarksView : UserControl
             _grid.Children.Clear();
             if (items.Count == 0)
             {
-                _grid.Children.Add(new TextBlock { Text = "Пусто", Opacity = 0.7 });
+                _grid.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Пусто", "Порожньо", "Empty"), Opacity = 0.7 });
                 return;
             }
             foreach (var it in items)
@@ -336,7 +352,7 @@ public sealed class MyTorrentsView : UserControl
         _container = container;
         _onPlay = onPlay;
 
-        var refreshBtn = new Button { Content = "↻ Обновить" };
+        var refreshBtn = new Button { Content = Prism.Core.I18n.L10n.T("↻ Обновить", "↻ Оновити", "↻ Refresh") };
         refreshBtn.Click += (_, _) => _ = LoadAsync();
 
         Content = new ScrollViewer
@@ -347,7 +363,7 @@ public sealed class MyTorrentsView : UserControl
                 Spacing = 12,
                 Children =
                 {
-                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { new TextBlock { Text = "Мои торренты (TorrServer)", FontSize = 22, FontWeight = FontWeight.SemiBold }, refreshBtn } },
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { new TextBlock { Text = Prism.Core.I18n.L10n.T("Мои торренты (TorrServer)", "Мої торенти (TorrServer)", "My Torrents (TorrServer)"), FontSize = 22, FontWeight = FontWeight.SemiBold }, refreshBtn } },
                     _status,
                     _list
                 }
@@ -359,16 +375,18 @@ public sealed class MyTorrentsView : UserControl
 
     private async Task LoadAsync()
     {
-        _status.Text = "Загружаем список с TorrServer...";
+        _status.Text = Prism.Core.I18n.L10n.T("Загружаем список с TorrServer...", "Завантажуємо список з TorrServer...", "Loading list from TorrServer...");
         var items = await _container.TorrServer.ListTorrentsAsync();
         Dispatcher.UIThread.Post(() =>
         {
             _list.Children.Clear();
-            _status.Text = items.Count == 0 ? "Список пуст или TorrServer не запущен" : $"Раздач в TorrServer: {items.Count}";
+            _status.Text = items.Count == 0
+                ? Prism.Core.I18n.L10n.T("Список пуст или TorrServer не запущен", "Список порожній або TorrServer не запущено", "List is empty or TorrServer is not running")
+                : Prism.Core.I18n.L10n.T($"Раздач в TorrServer: {items.Count}", $"Роздач у TorrServer: {items.Count}", $"Torrents in TorrServer: {items.Count}");
             foreach (var torr in items)
             {
-                var playBtn = new Button { Content = "Файлы / Смотреть", Classes = { "accent" } };
-                var dropBtn = new Button { Content = "Удалить" };
+                var playBtn = new Button { Content = Prism.Core.I18n.L10n.T("Файлы / Смотреть", "Файли / Дивитися", "Files / Watch"), Classes = { "accent" } };
+                var dropBtn = new Button { Content = Prism.Core.I18n.L10n.Current.Delete };
                 var t = torr;
                 playBtn.Click += async (_, _) =>
                 {
@@ -389,7 +407,7 @@ public sealed class MyTorrentsView : UserControl
                     Children =
                     {
                         new TextBlock { Text = t.Title, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
-                        new TextBlock { Text = $"{TorrentTitleParser.FormatBytes(t.TorrentSize)} • Файлов: {t.Files.Count}", FontSize = 12, Opacity = 0.7 }
+                        new TextBlock { Text = Prism.Core.I18n.L10n.T($"{TorrentTitleParser.FormatBytes(t.TorrentSize)} • Файлов: {t.Files.Count}", $"{TorrentTitleParser.FormatBytes(t.TorrentSize)} • Файлів: {t.Files.Count}", $"{TorrentTitleParser.FormatBytes(t.TorrentSize)} • Files: {t.Files.Count}"), FontSize = 12, Opacity = 0.7 }
                     }
                 });
                 _list.Children.Add(UiFactory.SurfaceCard(row, padding: 12));
@@ -414,7 +432,7 @@ public sealed class AccountView : UserControl
                 Spacing = 14,
                 Children =
                 {
-                    new TextBlock { Text = "Аккаунт CUB и Профили", FontSize = 22, FontWeight = FontWeight.SemiBold },
+                    new TextBlock { Text = Prism.Core.I18n.L10n.T("Аккаунт CUB и Профили", "Акаунт CUB та Профілі", "CUB Account & Profiles"), FontSize = 22, FontWeight = FontWeight.SemiBold },
                     _body
                 }
             }
@@ -428,24 +446,25 @@ public sealed class AccountView : UserControl
         _body.Children.Clear();
         if (acc.IsLoggedIn)
         {
+            var childTag = acc.Profile.Child ? Prism.Core.I18n.L10n.T("(Детский)", "(Дитячий)", "(Kids)") : "";
             _body.Children.Add(UiFactory.SurfaceCard(new StackPanel
             {
                 Spacing = 6,
                 Children =
                 {
-                    new TextBlock { Text = $"Вы вошли как: {acc.Email}", FontWeight = FontWeight.SemiBold, FontSize = 16 },
-                    new TextBlock { Text = $"Профиль: {acc.Profile.Name} {(acc.Profile.Child ? "(Детский)" : "")}", Opacity = 0.8 }
+                    new TextBlock { Text = Prism.Core.I18n.L10n.T($"Вы вошли как: {acc.Email}", $"Ви увійшли як: {acc.Email}", $"Signed in as: {acc.Email}"), FontWeight = FontWeight.SemiBold, FontSize = 16 },
+                    new TextBlock { Text = Prism.Core.I18n.L10n.T($"Профиль: {acc.Profile.Name} {childTag}", $"Профіль: {acc.Profile.Name} {childTag}", $"Profile: {acc.Profile.Name} {childTag}"), Opacity = 0.8 }
                 }
             }));
 
-            var syncBtn = new Button { Content = "Синхронизировать закладки с CUB", Classes = { "accent" } };
+            var syncBtn = new Button { Content = Prism.Core.I18n.L10n.T("Синхронизировать закладки с CUB", "Синхронізувати закладки з CUB", "Sync bookmarks with CUB"), Classes = { "accent" } };
             syncBtn.Click += async (_, _) =>
             {
                 await _container.Repository.SyncBookmarksFromCubAsync();
-                await UiFactory.ShowMessageAsync(TopLevel.GetTopLevel(this), "CUB", "Закладки синхронизированы.");
+                await UiFactory.ShowMessageAsync(TopLevel.GetTopLevel(this), "CUB", Prism.Core.I18n.L10n.T("Закладки синхронизированы.", "Закладки синхронізовано.", "Bookmarks synced."));
             };
 
-            var outBtn = new Button { Content = "Выйти из аккаунта" };
+            var outBtn = new Button { Content = Prism.Core.I18n.L10n.T("Выйти из аккаунта", "Вийти з акаунта", "Sign out") };
             outBtn.Click += async (_, _) => { await _container.Cub.SignOutAsync(); await RenderAsync(); };
 
             _body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { syncBtn, outBtn } });
@@ -453,7 +472,7 @@ public sealed class AccountView : UserControl
             var profiles = await _container.Cub.LoadProfilesAsync();
             if (profiles.Count > 0)
             {
-                _body.Children.Add(new TextBlock { Text = "Профили:", FontWeight = FontWeight.SemiBold });
+                _body.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Профили:", "Профілі:", "Profiles:"), FontWeight = FontWeight.SemiBold });
                 var pWrap = new WrapPanel();
                 foreach (var p in profiles)
                 {
@@ -472,23 +491,23 @@ public sealed class AccountView : UserControl
         }
         else
         {
-            var pinBox = new TextBox { Watermark = "6-значный код с cub.best/add", Width = 240 };
-            var pinBtn = new Button { Content = "Войти по коду", Classes = { "accent" } };
+            var pinBox = new TextBox { Watermark = Prism.Core.I18n.L10n.T("6-значный код с cub.best/add", "6-значний код з cub.best/add", "6-digit code from cub.best/add"), Width = 240 };
+            var pinBtn = new Button { Content = Prism.Core.I18n.L10n.T("Войти по коду", "Увійти за кодом", "Sign in with PIN"), Classes = { "accent" } };
             pinBtn.Click += async (_, _) =>
             {
                 var (newAcc, err) = await _container.Cub.SignInWithPinAsync(pinBox.Text ?? "");
                 if (newAcc is not null) { _container.SettingsRepo.UpdateAccount(newAcc); await RenderAsync(); }
-                else await UiFactory.ShowMessageAsync(TopLevel.GetTopLevel(this), "Ошибка входа", err ?? "Ошибка");
+                else await UiFactory.ShowMessageAsync(TopLevel.GetTopLevel(this), Prism.Core.I18n.L10n.T("Ошибка входа", "Помилка входу", "Sign-in error"), err ?? Prism.Core.I18n.L10n.T("Ошибка", "Помилка", "Error"));
             };
 
             var emailBox = new TextBox { Watermark = "Email", Width = 260 };
-            var passBox = new TextBox { Watermark = "Пароль", PasswordChar = '•', Width = 260 };
-            var loginBtn = new Button { Content = "Войти по Email" };
+            var passBox = new TextBox { Watermark = Prism.Core.I18n.L10n.T("Пароль", "Пароль", "Password"), PasswordChar = '•', Width = 260 };
+            var loginBtn = new Button { Content = Prism.Core.I18n.L10n.T("Войти по Email", "Увійти за Email", "Sign in with Email") };
             loginBtn.Click += async (_, _) =>
             {
                 var (newAcc, err) = await _container.Cub.SignInWithEmailAsync(emailBox.Text ?? "", passBox.Text ?? "");
                 if (newAcc is not null) { _container.SettingsRepo.UpdateAccount(newAcc); await RenderAsync(); }
-                else await UiFactory.ShowMessageAsync(TopLevel.GetTopLevel(this), "Ошибка входа", err ?? "Ошибка");
+                else await UiFactory.ShowMessageAsync(TopLevel.GetTopLevel(this), Prism.Core.I18n.L10n.T("Ошибка входа", "Помилка входу", "Sign-in error"), err ?? Prism.Core.I18n.L10n.T("Ошибка", "Помилка", "Error"));
             };
 
             _body.Children.Add(UiFactory.SurfaceCard(new StackPanel
@@ -496,7 +515,7 @@ public sealed class AccountView : UserControl
                 Spacing = 10,
                 Children =
                 {
-                    new TextBlock { Text = "Быстрый вход по коду (Device PIN):", FontWeight = FontWeight.SemiBold },
+                    new TextBlock { Text = Prism.Core.I18n.L10n.T("Быстрый вход по коду (Device PIN):", "Швидкий вхід за кодом (Device PIN):", "Quick Sign-in (Device PIN):"), FontWeight = FontWeight.SemiBold },
                     new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { pinBox, pinBtn } }
                 }
             }));
@@ -505,7 +524,7 @@ public sealed class AccountView : UserControl
                 Spacing = 10,
                 Children =
                 {
-                    new TextBlock { Text = "Вход по Email и паролю:", FontWeight = FontWeight.SemiBold },
+                    new TextBlock { Text = Prism.Core.I18n.L10n.T("Вход по Email и паролю:", "Вхід за Email та паролем:", "Sign in with Email & Password:"), FontWeight = FontWeight.SemiBold },
                     emailBox, passBox, loginBtn
                 }
             }));
@@ -530,8 +549,9 @@ public sealed class ExtensionsView : UserControl
         _plugins = plugins;
         _hwndProvider = hwndProvider;
 
+        var str = Prism.Core.I18n.L10n.Current;
         var urlBox = new TextBox { Watermark = "https://.../plugin.js", Width = 460 };
-        var addBtn = new Button { Content = "+ Установить", Classes = { "accent" } };
+        var addBtn = new Button { Content = Prism.Core.I18n.L10n.T("+ Установить", "+ Встановити", "+ Install"), Classes = { "accent" } };
         addBtn.Click += async (_, _) =>
         {
             var u = urlBox.Text?.Trim();
@@ -546,14 +566,14 @@ public sealed class ExtensionsView : UserControl
             Margin = new Thickness(0, 4, 0, 0),
             Items =
             {
-                new TabItem { Header = "Установленные", Content = new ScrollViewer { Content = _installedPanel } },
-                new TabItem { Header = "Магазин CUB", Content = new ScrollViewer { Content = _storePanel } },
-                new TabItem { Header = "Настройки плагинов", Content = new ScrollViewer { Content = _settingsPanel } },
-                new TabItem { Header = "Журнал JS", Content = _logsBox }
+                new TabItem { Header = Prism.Core.I18n.L10n.T("Установленные", "Встановлені", "Installed"), Content = new ScrollViewer { Content = _installedPanel } },
+                new TabItem { Header = str.CubStoreTitle, Content = new ScrollViewer { Content = _storePanel } },
+                new TabItem { Header = str.PluginSettingsTitle, Content = new ScrollViewer { Content = _settingsPanel } },
+                new TabItem { Header = Prism.Core.I18n.L10n.T("Журнал JS", "Журнал JS", "JS Log"), Content = _logsBox }
             }
         };
 
-        var header = new TextBlock { Text = "Расширения и JS-плагины", FontSize = 24, FontWeight = FontWeight.Bold };
+        var header = new TextBlock { Text = str.ExtensionsTitle, FontSize = 24, FontWeight = FontWeight.Bold };
         var addBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { urlBox, addBtn } };
 
         var grid = new Grid
@@ -589,21 +609,24 @@ public sealed class ExtensionsView : UserControl
         var list = await _container.Database.GetPluginsAsync();
         Dispatcher.UIThread.Post(() =>
         {
+            var str = Prism.Core.I18n.L10n.Current;
+            var onTxt = Prism.Core.I18n.L10n.T("Вкл", "Увімк", "On");
+            var offTxt = Prism.Core.I18n.L10n.T("Выкл", "Вимк", "Off");
             _installedPanel.Children.Clear();
             if (list.Count == 0)
             {
-                _installedPanel.Children.Add(new TextBlock { Text = "Нет установленных плагинов.", Opacity = 0.7 });
+                _installedPanel.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Нет установленных плагинов.", "Немає встановлених плагінів.", "No plugins installed."), Opacity = 0.7 });
             }
             foreach (var p in list)
             {
-                var sw = new ToggleSwitch { IsChecked = p.Enabled, OnContent = "Вкл", OffContent = "Выкл" };
+                var sw = new ToggleSwitch { IsChecked = p.Enabled, OnContent = onTxt, OffContent = offTxt };
                 var plugin = p;
                 sw.IsCheckedChanged += async (_, _) =>
                 {
                     await _container.Database.SetPluginEnabledAsync(plugin.Url, sw.IsChecked == true);
                     await SyncAndRefreshAsync();
                 };
-                var delBtn = new Button { Content = "Удалить" };
+                var delBtn = new Button { Content = str.Delete };
                 delBtn.Click += async (_, _) =>
                 {
                     await _container.Database.DeletePluginAsync(plugin.Url);
@@ -638,7 +661,7 @@ public sealed class ExtensionsView : UserControl
                 _storePanel.Children.Add(new TextBlock { Text = g.Title, FontSize = 16, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 8, 0, 2) });
                 foreach (var item in g.Items)
                 {
-                    var instBtn = new Button { Content = "Установить", Classes = { "accent" } };
+                    var instBtn = new Button { Content = Prism.Core.I18n.L10n.T("Установить", "Встановити", "Install"), Classes = { "accent" } };
                     var ext = item;
                     instBtn.Click += async (_, _) =>
                     {
@@ -667,7 +690,7 @@ public sealed class ExtensionsView : UserControl
         _settingsPanel.Children.Clear();
         if (_plugins.PluginSettings.Count == 0)
         {
-            _settingsPanel.Children.Add(new TextBlock { Text = "Активные плагины не зарегистрировали настроек.", Opacity = 0.7 });
+            _settingsPanel.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Активные плагины не зарегистрировали настроек.", "Активні плагіни не зареєстрували налаштувань.", "Active plugins have not registered any settings."), Opacity = 0.7 });
         }
         foreach (var comp in _plugins.PluginSettings)
         {

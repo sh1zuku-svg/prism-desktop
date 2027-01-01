@@ -41,10 +41,11 @@ public sealed partial class App : Application
             _discord = new DiscordRpcService();
 
             var s = _container.SettingsRepo.CurrentSettings;
+            Prism.Core.I18n.L10n.SetLanguage(s.AppLanguage);
             WindowsThemeManager.ApplyToApp(this, s);
             _smtc.Initialize(s.WindowsSmtcEnabled);
             _discord.SetEnabled(s.DiscordRichPresenceEnabled);
-            _discord.SetBrowsing("Запуск Prism");
+            _discord.SetBrowsing(Prism.Core.I18n.L10n.T("Запуск Prism", "Запуск Prism", "Starting Prism"));
 
             _mainWindow = new MainWindow(_container, _images, _pluginBridge, _smtc, _discord);
             desktop.MainWindow = _mainWindow;
@@ -75,18 +76,25 @@ public sealed partial class App : Application
                 trayBmp = new WindowIcon(stream);
             }
 
-            var openItem = new NativeMenuItem("Открыть Prism");
+            var openItem = new NativeMenuItem(Prism.Core.I18n.L10n.T("Открыть Prism", "Відкрити Prism", "Open Prism"));
             openItem.Click += (_, _) => _mainWindow?.RestoreFromTray();
 
-            var pauseDownloadsItem = new NativeMenuItem("Загрузки");
+            var pauseDownloadsItem = new NativeMenuItem(Prism.Core.I18n.L10n.Current.NavDownloads);
             pauseDownloadsItem.Click += (_, _) => _mainWindow?.RestoreFromTray();
 
-            var exitItem = new NativeMenuItem("Выход");
+            var exitItem = new NativeMenuItem(Prism.Core.I18n.L10n.T("Выход", "Вихід", "Exit"));
             exitItem.Click += (_, _) =>
             {
                 _mainWindow?.ForceExit();
                 desktop.Shutdown();
             };
+
+            Prism.Core.I18n.L10n.LanguageChanged += () => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                openItem.Header = Prism.Core.I18n.L10n.T("Открыть Prism", "Відкрити Prism", "Open Prism");
+                pauseDownloadsItem.Header = Prism.Core.I18n.L10n.Current.NavDownloads;
+                exitItem.Header = Prism.Core.I18n.L10n.T("Выход", "Вихід", "Exit");
+            });
 
             var menu = new NativeMenu();
             menu.Items.Add(openItem);

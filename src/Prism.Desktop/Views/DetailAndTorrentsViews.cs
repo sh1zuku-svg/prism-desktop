@@ -59,7 +59,7 @@ public sealed class DetailView : UserControl
         _onPlay = onPlay;
         _onOpenDownloads = onOpenDownloads;
 
-        var backBtn = new Button { Content = "← Назад", Margin = new Thickness(24, 14, 0, 0) };
+        var backBtn = new Button { Content = $"← {Prism.Core.I18n.L10n.Current.Back}", Margin = new Thickness(24, 14, 0, 0) };
         backBtn.Click += (_, _) => _onBack();
 
         Content = new ScrollViewer
@@ -108,7 +108,7 @@ public sealed class DetailView : UserControl
             Dispatcher.UIThread.Post(() =>
             {
                 _body.Children.Clear();
-                _body.Children.Add(new TextBlock { Text = "Не удалось загрузить информацию о карточке." });
+                _body.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Не удалось загрузить информацию о карточке.", "Не вдалося завантажити інформацію про картку.", "Failed to load media details.") });
             });
         }
         Dispatcher.UIThread.Post(() => _loading.IsVisible = false);
@@ -155,21 +155,22 @@ public sealed class DetailView : UserControl
             var ratingsLine = new List<string>();
             if (d.Item.VoteAverage > 0.1) ratingsLine.Add($"TMDB {d.Item.VoteAverage:0.0}");
             if (!string.IsNullOrWhiteSpace(ratings.ImdbRating)) ratingsLine.Add($"IMDb {ratings.ImdbRating}");
-            if (!string.IsNullOrWhiteSpace(ratings.KpRating)) ratingsLine.Add($"КП {ratings.KpRating}");
+            if (!string.IsNullOrWhiteSpace(ratings.KpRating)) ratingsLine.Add($"{Prism.Core.I18n.L10n.T("КП", "КП", "KP")} {ratings.KpRating}");
             if (!string.IsNullOrWhiteSpace(d.PgRating)) ratingsLine.Add(d.PgRating);
-            if (d.RuntimeMinutes > 0) ratingsLine.Add($"{d.RuntimeMinutes} мин");
+            if (d.RuntimeMinutes > 0) ratingsLine.Add($"{d.RuntimeMinutes} {Prism.Core.I18n.L10n.T("мин", "хв", "min")}");
 
-            var torrBtn = new Button { Content = "Торренты", Classes = { "accent" } };
+            var str = Prism.Core.I18n.L10n.Current;
+            var torrBtn = new Button { Content = str.WatchTorrents, Classes = { "accent" } };
             torrBtn.Click += (_, _) =>
             {
                 _ = _container.Repository.AddToHistoryAsync(d.Item);
                 _onOpenTorrents(d.Item);
             };
 
-            var dlBtn = new Button { Content = "Скачать" };
+            var dlBtn = new Button { Content = str.DownloadSelected };
             dlBtn.Click += async (_, _) => await OpenSourcePickerAsync(pluginActions, d.Item.MediaType == MediaType.Tv ? _selectedSeason : null, null);
 
-            var bmBtn = new Button { Content = activeBookmarks.Any(b => b != BookmarkTypes.History) ? "В закладках ✓" : "Закладки" };
+            var bmBtn = new Button { Content = activeBookmarks.Any(b => b != BookmarkTypes.History) ? Prism.Core.I18n.L10n.T("В закладках ✓", "У закладках ✓", "Bookmarked ✓") : str.Bookmarks };
             bmBtn.Click += async (_, _) =>
             {
                 await _container.Repository.ToggleBookmarkAsync(d.Item, BookmarkTypes.Favorite);
@@ -186,7 +187,7 @@ public sealed class DetailView : UserControl
 
             if (d.Trailers.Count > 0)
             {
-                var trBtn = new Button { Content = $"Трейлер ({d.Trailers[0].Name})", Margin = new Thickness(0, 0, 8, 8) };
+                var trBtn = new Button { Content = $"{str.Trailers} ({d.Trailers[0].Name})", Margin = new Thickness(0, 0, 8, 8) };
                 trBtn.Click += (_, _) =>
                 {
                     var yt = $"https://www.youtube.com/watch?v={d.Trailers[0].Key}";
@@ -225,7 +226,7 @@ public sealed class DetailView : UserControl
             {
                 var playOfflineBtn = new Button
                 {
-                    Content = "▶ Смотреть офлайн (скачано)",
+                    Content = Prism.Core.I18n.L10n.T("▶ Смотреть офлайн (скачано)", "▶ Дивитися офлайн (завантажено)", "▶ Watch offline (downloaded)"),
                     Classes = { "accent" }
                 };
                 playOfflineBtn.Click += (_, _) => _onPlay(
@@ -236,7 +237,7 @@ public sealed class DetailView : UserControl
             }
             else if (activeDl is not null)
             {
-                var dlBannerBtn = new Button { Content = $"⬇ Загрузка в менеджере ({activeDl.Title}) → Открыть" };
+                var dlBannerBtn = new Button { Content = Prism.Core.I18n.L10n.T($"⬇ Загрузка в менеджере ({activeDl.Title}) → Открыть", $"⬇ Завантаження в менеджері ({activeDl.Title}) → Відкрити", $"⬇ Downloading ({activeDl.Title}) → Open") };
                 dlBannerBtn.Click += (_, _) => _onOpenDownloads();
                 rightCol.Children.Add(dlBannerBtn);
             }
@@ -284,8 +285,8 @@ public sealed class DetailView : UserControl
             if (d.Item.MediaType == MediaType.Tv && d.Seasons.Count > 0)
             {
                 var seasonsHeader = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-                seasonsHeader.Children.Add(new TextBlock { Text = "Сезоны и серии", FontSize = 20, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-                var dlSeasonBtn = new Button { Content = $"⬇ Скачать сезон {_selectedSeason}" };
+                seasonsHeader.Children.Add(new TextBlock { Text = str.Episodes, FontSize = 20, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+                var dlSeasonBtn = new Button { Content = $"⬇ {str.DownloadSeason} {_selectedSeason}" };
                 dlSeasonBtn.Click += async (_, _) => await OpenSourcePickerAsync(pluginActions, _selectedSeason, null);
                 seasonsHeader.Children.Add(dlSeasonBtn);
                 _body.Children.Add(seasonsHeader);
@@ -295,7 +296,7 @@ public sealed class DetailView : UserControl
                 {
                     var btn = new Button
                     {
-                        Content = $"Сезон {sn.SeasonNumber}",
+                        Content = Prism.Core.I18n.L10n.T($"Сезон {sn.SeasonNumber}", $"Сезон {sn.SeasonNumber}", $"Season {sn.SeasonNumber}"),
                         Margin = new Thickness(0, 0, 8, 6),
                         Classes = { }
                     };
@@ -316,9 +317,9 @@ public sealed class DetailView : UserControl
                     {
                         Content = epDl?.Status switch
                         {
-                            DownloadStatus.Completed => "▶ Офлайн",
-                            DownloadStatus.Downloading or DownloadStatus.Queued => "⬇ Загрузка...",
-                            _ => "⬇ Скачать"
+                            DownloadStatus.Completed => Prism.Core.I18n.L10n.T("▶ Офлайн", "▶ Офлайн", "▶ Offline"),
+                            DownloadStatus.Downloading or DownloadStatus.Queued => Prism.Core.I18n.L10n.T("⬇ Загрузка...", "⬇ Завантаження...", "⬇ Downloading..."),
+                            _ => $"⬇ {str.DownloadSelected}"
                         }
                     };
                     epDlBtn.Click += async (_, _) =>
@@ -337,7 +338,7 @@ public sealed class DetailView : UserControl
                         }
                     };
 
-                    var watchBtn = new Button { Content = watched ? "✓ Просмотрено" : "Отметить" };
+                    var watchBtn = new Button { Content = watched ? Prism.Core.I18n.L10n.T("✓ Просмотрено", "✓ Переглянуто", "✓ Watched") : Prism.Core.I18n.L10n.T("Отметить", "Позначити", "Mark watched") };
                     watchBtn.Click += async (_, _) =>
                     {
                         await _container.Repository.ToggleEpisodeWatchedAsync(d.Item.Id, ep.SeasonNumber, ep.EpisodeNumber);
@@ -365,7 +366,13 @@ public sealed class DetailView : UserControl
             if (s.ShowCardReactions)
             {
                 var reactBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-                foreach (var rType in new[] { ("fire", "🔥 Огонь"), ("nice", "👍 Круто"), ("think", "🤔 Задуматься"), ("bore", "😴 Скучно") })
+                foreach (var rType in new[]
+                {
+                    ("fire", Prism.Core.I18n.L10n.T("🔥 Огонь", "🔥 Вогонь", "🔥 Fire")),
+                    ("nice", Prism.Core.I18n.L10n.T("👍 Круто", "👍 Круто", "👍 Nice")),
+                    ("think", Prism.Core.I18n.L10n.T("🤔 Задуматься", "🤔 Задуматися", "🤔 Think")),
+                    ("bore", Prism.Core.I18n.L10n.T("😴 Скучно", "😴 Нудно", "😴 Boring"))
+                })
                 {
                     var count = reactions.FirstOrDefault(r => r.Type == rType.Item1)?.Counter ?? 0;
                     var rb = new Button { Content = $"{rType.Item2} ({count})" };
@@ -381,7 +388,7 @@ public sealed class DetailView : UserControl
 
                 if (comments.Count > 0)
                 {
-                    _body.Children.Add(new TextBlock { Text = "Комментарии", FontSize = 18, FontWeight = FontWeight.SemiBold });
+                    _body.Children.Add(new TextBlock { Text = str.Comments, FontSize = 18, FontWeight = FontWeight.SemiBold });
                     foreach (var cm in comments.Take(6))
                     {
                         _body.Children.Add(UiFactory.SurfaceCard(new StackPanel
@@ -398,9 +405,9 @@ public sealed class DetailView : UserControl
             }
 
             if (d.Recommendations.Count > 0)
-                _body.Children.Add(UiFactory.BuildCarousel("Рекомендации", d.Recommendations, s, _images, _onOpenDetail));
+                _body.Children.Add(UiFactory.BuildCarousel(str.Recommendations, d.Recommendations, s, _images, _onOpenDetail));
             if (d.Similar.Count > 0)
-                _body.Children.Add(UiFactory.BuildCarousel("Похожие", d.Similar, s, _images, _onOpenDetail));
+                _body.Children.Add(UiFactory.BuildCarousel(str.Similar, d.Similar, s, _images, _onOpenDetail));
         });
     }
 
@@ -441,17 +448,17 @@ public sealed class TorrentsView : UserControl
     private readonly MediaItem? _movie;
     private readonly Action<string, string, PlaybackQueueContext> _onPlay;
 
-    private readonly TextBox _queryBox = new() { Watermark = "Название фильма / сериала...", Width = 380 };
-    private readonly ComboBox _qualityFilter = new() { ItemsSource = new[] { "Все качества", "4K", "1080p", "720p" }, SelectedIndex = 0, Width = 145 };
+    private readonly TextBox _queryBox = new() { Watermark = Prism.Core.I18n.L10n.T("Название фильма / сериала...", "Назва фільму / серіалу...", "Movie / series title..."), Width = 380 };
+    private readonly ComboBox _qualityFilter = new() { ItemsSource = new[] { Prism.Core.I18n.L10n.T("Все качества", "Усі якості", "All qualities"), "4K", "1080p", "720p" }, SelectedIndex = 0, Width = 145 };
     private readonly ComboBox _sortBox = new()
     {
         ItemsSource = new[]
         {
-            new LabeledOption<TorrentSort>(TorrentSort.Seeders, "По сидам"),
-            new LabeledOption<TorrentSort>(TorrentSort.Popular, "По популярности"),
-            new LabeledOption<TorrentSort>(TorrentSort.Size, "По размеру"),
-            new LabeledOption<TorrentSort>(TorrentSort.Name, "По названию"),
-            new LabeledOption<TorrentSort>(TorrentSort.Tracker, "По трекеру")
+            new LabeledOption<TorrentSort>(TorrentSort.Seeders, Prism.Core.I18n.L10n.T("По сидам", "За сідами", "By seeders")),
+            new LabeledOption<TorrentSort>(TorrentSort.Popular, Prism.Core.I18n.L10n.T("По популярности", "За популярністю", "By popularity")),
+            new LabeledOption<TorrentSort>(TorrentSort.Size, Prism.Core.I18n.L10n.T("По размеру", "За розміром", "By size")),
+            new LabeledOption<TorrentSort>(TorrentSort.Name, Prism.Core.I18n.L10n.T("По названию", "За назвою", "By name")),
+            new LabeledOption<TorrentSort>(TorrentSort.Tracker, Prism.Core.I18n.L10n.T("По трекеру", "За трекером", "By tracker"))
         },
         SelectedIndex = 0,
         Width = 175
@@ -472,7 +479,7 @@ public sealed class TorrentsView : UserControl
         _onPlay = onPlay;
 
         _queryBox.Text = initialQuery;
-        var searchBtn = new Button { Content = "Найти", Classes = { "accent" } };
+        var searchBtn = new Button { Content = Prism.Core.I18n.L10n.T("Найти", "Знайти", "Search"), Classes = { "accent" } };
         searchBtn.Click += (_, _) => _ = SearchAsync(_queryBox.Text ?? "");
         _queryBox.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) _ = SearchAsync(_queryBox.Text ?? ""); };
         _qualityFilter.SelectionChanged += (_, _) => RenderResults();
@@ -493,7 +500,7 @@ public sealed class TorrentsView : UserControl
                 Spacing = 12,
                 Children =
                 {
-                    new TextBlock { Text = "Поиск торрентов", FontSize = 24, FontWeight = FontWeight.Bold },
+                    new TextBlock { Text = Prism.Core.I18n.L10n.T("Поиск торрентов", "Пошук торентів", "Torrent Search"), FontSize = 24, FontWeight = FontWeight.Bold },
                     bar,
                     _statusTxt,
                     _listPanel
@@ -506,14 +513,14 @@ public sealed class TorrentsView : UserControl
 
     private async Task SearchAsync(string query)
     {
-        _statusTxt.Text = "Запрашиваем трекеры...";
+        _statusTxt.Text = Prism.Core.I18n.L10n.T("Запрашиваем трекеры...", "Запитуємо трекери...", "Querying trackers...");
         _listPanel.Children.Clear();
         var outcome = await _container.TorrentParser.SearchAsync(query, _movie);
         switch (outcome)
         {
             case TorrentParserClient.SearchOutcome.Success ok:
                 _rawResults = ok.Results.ToList();
-                _statusTxt.Text = $"Найдено раздач: {_rawResults.Count}";
+                _statusTxt.Text = Prism.Core.I18n.L10n.T($"Найдено раздач: {_rawResults.Count}", $"Знайдено роздач: {_rawResults.Count}", $"Results found: {_rawResults.Count}");
                 RenderResults();
                 break;
             case TorrentParserClient.SearchOutcome.Error err:
@@ -526,7 +533,8 @@ public sealed class TorrentsView : UserControl
     {
         _listPanel.Children.Clear();
         var qf = _qualityFilter.SelectedItem as string;
-        var filtered = qf is null or "Все качества"
+        var allQual = Prism.Core.I18n.L10n.T("Все качества", "Усі якості", "All qualities");
+        var filtered = qf is null || qf == allQual
             ? _rawResults
             : _rawResults.Where(r => r.Parsed.Quality.Equals(qf, StringComparison.OrdinalIgnoreCase)).ToList();
 
@@ -550,7 +558,7 @@ public sealed class TorrentsView : UserControl
             if (!string.IsNullOrWhiteSpace(t.Tracker)) badges.Add(t.Tracker);
 
             var row = new DockPanel { LastChildFill = true };
-            var selectBtn = new Button { Content = "Открыть", Classes = { "accent" } };
+            var selectBtn = new Button { Content = Prism.Core.I18n.L10n.T("Открыть", "Відкрити", "Open"), Classes = { "accent" } };
             DockPanel.SetDock(selectBtn, Dock.Right);
             var torrent = t;
             selectBtn.Click += (_, _) => _ = SelectTorrentAsync(torrent);
@@ -570,13 +578,15 @@ public sealed class TorrentsView : UserControl
 
     private async Task SelectTorrentAsync(TorrentResult torrent)
     {
+        var str = Prism.Core.I18n.L10n.Current;
+        var unitSec = Prism.Core.I18n.L10n.T("с", "с", "s");
         var owner = TopLevel.GetTopLevel(this);
         await _container.Database.MarkTorrentViewedAsync(torrent.Hash);
         var s = _container.SettingsRepo.CurrentSettings;
 
         if (s.UseEmbeddedTorrServer && !_container.TorrServerProcess.IsRunning)
         {
-            _statusTxt.Text = "Запуск встроенного TorrServer...";
+            _statusTxt.Text = Prism.Core.I18n.L10n.T("Запуск встроенного TorrServer...", "Запуск вбудованого TorrServer...", "Starting embedded TorrServer...");
             var start = await _container.TorrServerProcess.InstallAndStartAsync();
             if (!start.Ok)
             {
@@ -585,24 +595,24 @@ public sealed class TorrentsView : UserControl
             }
         }
 
-        _statusTxt.Text = $"Добавляем в TorrServer: {torrent.Title}...";
+        _statusTxt.Text = Prism.Core.I18n.L10n.T($"Добавляем в TorrServer: {torrent.Title}...", $"Додаємо до TorrServer: {torrent.Title}...", $"Adding to TorrServer: {torrent.Title}...");
         var (torr, err) = await _container.TorrServer.AddAndWaitForFilesAsync(
             torrent.Title,
             string.IsNullOrWhiteSpace(torrent.MagnetUri) ? torrent.Link : torrent.MagnetUri,
             TmdbApi.ImageUrl(_movie?.PosterPath, "w300", s),
             _movie,
             st => Dispatcher.UIThread.Post(() =>
-                _statusTxt.Text = $"{st.StatString} • ↓ {TorrentTitleParser.FormatBytes(st.DownloadSpeedBytesPerSec)}/с • Пиры {st.ActivePeers}/{st.TotalPeers}"));
+                _statusTxt.Text = $"{st.StatString} • ↓ {TorrentTitleParser.FormatBytes(st.DownloadSpeedBytesPerSec)}/{unitSec} • {str.TorrentPeers} {st.ActivePeers}/{st.TotalPeers}"));
 
         if (torr is null)
         {
-            await UiFactory.ShowMessageAsync(owner, "Ошибка TorrServer", err ?? "Нет ответа от TorrServer");
+            await UiFactory.ShowMessageAsync(owner, Prism.Core.I18n.L10n.T("Ошибка TorrServer", "Помилка TorrServer", "TorrServer Error"), err ?? Prism.Core.I18n.L10n.T("Нет ответа от TorrServer", "Немає відповіді від TorrServer", "No response from TorrServer"));
             return;
         }
-        _statusTxt.Text = $"Готово: {torr.Files.Count} файлов";
+        _statusTxt.Text = Prism.Core.I18n.L10n.T($"Готово: {torr.Files.Count} файлов", $"Готово: {torr.Files.Count} файлів", $"Ready: {torr.Files.Count} files");
 
         var filesPanel = new StackPanel { Spacing = 8, Width = 540 };
-        var dlAllBtn = new Button { Content = $"⬇ Скачать все ({torr.Files.Count})" };
+        var dlAllBtn = new Button { Content = Prism.Core.I18n.L10n.T($"⬇ Скачать все ({torr.Files.Count})", $"⬇ Завантажити всі ({torr.Files.Count})", $"⬇ Download all ({torr.Files.Count})") };
         filesPanel.Children.Add(dlAllBtn);
 
         var sv = new ScrollViewer { MaxHeight = 380 };
@@ -611,7 +621,7 @@ public sealed class TorrentsView : UserControl
         {
             Title = torr.Title,
             Content = filesPanel,
-            CloseButtonText = "Закрыть"
+            CloseButtonText = str.Close
         };
 
         dlAllBtn.Click += async (_, _) =>
@@ -629,21 +639,21 @@ public sealed class TorrentsView : UserControl
                 TorrFileId: f.Id)).ToList();
             await _container.DownloadManager.EnqueueBatchAsync(reqs);
             dlg.Hide();
-            await UiFactory.ShowMessageAsync(owner, "Загрузки", $"Добавлено файлов: {reqs.Count}");
+            await UiFactory.ShowMessageAsync(owner, str.NavDownloads, Prism.Core.I18n.L10n.T($"Добавлено файлов: {reqs.Count}", $"Додано файлів: {reqs.Count}", $"Added files: {reqs.Count}"));
         };
 
         for (var i = 0; i < torr.Files.Count; i++)
         {
             var idx = i;
             var file = torr.Files[i];
-            var playBtn = new Button { Content = "▶ Смотреть", Classes = { "accent" } };
+            var playBtn = new Button { Content = Prism.Core.I18n.L10n.T("▶ Смотреть", "▶ Дивитися", "▶ Watch"), Classes = { "accent" } };
             playBtn.Click += async (_, _) =>
             {
                 dlg.Hide();
                 await UiFactory.LaunchTorrentPreloadAsync(owner, _container, torr, idx, _movie?.Id ?? 0, _movie?.MediaType ?? MediaType.Movie, _movie?.PosterPath, _onPlay);
             };
             var extPlayBtn = new Button { Content = "↗" };
-            ToolTip.SetTip(extPlayBtn, "Открыть во внешнем плеере");
+            ToolTip.SetTip(extPlayBtn, Prism.Core.I18n.L10n.T("Открыть во внешнем плеере", "Відкрити у зовнішньому плеєрі", "Open in external player"));
             extPlayBtn.Click += (_, _) =>
             {
                 var url = _container.TorrServer.BuildStreamUrl(torr.Hash, file);

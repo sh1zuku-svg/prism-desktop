@@ -30,16 +30,19 @@ public sealed class DiscordRpcService : IDisposable
         }
     }
 
-    public void SetBrowsing(string section = "Выбирает что посмотреть")
+    public void SetBrowsing(string? section = null)
     {
         if (!_enabled) return;
         SetEnabled(true);
         try
         {
+            var state = string.IsNullOrWhiteSpace(section)
+                ? Prism.Core.I18n.L10n.T("Выбирает что посмотреть", "Обирає що подивитися", "Choosing what to watch")
+                : section;
             _client?.SetPresence(new RichPresence
             {
                 Details = "Prism Desktop",
-                State = section,
+                State = state,
                 Assets = new Assets { LargeImageKey = "prism_logo", LargeImageText = "Prism Desktop" }
             });
         }
@@ -55,7 +58,9 @@ public sealed class DiscordRpcService : IDisposable
             _client?.SetPresence(new RichPresence
             {
                 Details = title,
-                State = string.IsNullOrWhiteSpace(episodeLabel) ? "Смотрит в Prism Desktop" : episodeLabel,
+                State = string.IsNullOrWhiteSpace(episodeLabel)
+                    ? Prism.Core.I18n.L10n.T("Смотрит в Prism Desktop", "Дивиться у Prism Desktop", "Watching in Prism Desktop")
+                    : episodeLabel,
                 Timestamps = Timestamps.Now,
                 Assets = new Assets { LargeImageKey = "prism_logo", LargeImageText = "Prism Desktop" }
             });

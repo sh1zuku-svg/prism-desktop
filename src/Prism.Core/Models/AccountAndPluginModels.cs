@@ -1,3 +1,5 @@
+using Prism.Core.I18n;
+
 namespace Prism.Core.Models;
 
 public record CubProfile
@@ -36,15 +38,15 @@ public static class BookmarkTypes
     public const string Thrown = "thrown";
     public const string History = "history";
 
-    public static readonly (string Key, string Label)[] UserCategories =
+    public static (string Key, string Label)[] UserCategories => new[]
     {
-        (Favorite, "Избранное"),
-        (WatchLater, "Посмотреть позже"),
-        (Like, "Нравится"),
-        (Viewed, "Просмотрено"),
-        (Scheduled, "Запланировано"),
-        (Continued, "Смотрю"),
-        (Thrown, "Брошено")
+        (Favorite, L10n.T("Избранное", "Вибране", "Favorites")),
+        (WatchLater, L10n.T("Посмотреть позже", "Переглянути пізніше", "Watch Later")),
+        (Like, L10n.T("Нравится", "Подобається", "Liked")),
+        (Viewed, L10n.T("Просмотрено", "Переглянуто", "Watched")),
+        (Scheduled, L10n.T("Запланировано", "Заплановано", "Planned")),
+        (Continued, L10n.T("Смотрю", "Дивлюся", "Watching")),
+        (Thrown, L10n.T("Брошено", "Кинуто", "Dropped"))
     };
 }
 

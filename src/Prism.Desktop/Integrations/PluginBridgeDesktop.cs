@@ -61,7 +61,7 @@ public sealed class PluginBridgeDesktop : IDisposable
         PluginSettings = Array.Empty<PluginSettingComponent>();
         PluginHomeRows = Array.Empty<ContentRow>();
         ActiveModal = null;
-        AppendLog("JS-плагины (WebView2) отключены в Linux-версии.");
+        AppendLog(Prism.Core.I18n.L10n.T("JS-плагины (WebView2) отключены в Linux-версии.", "JS-плагіни (WebView2) вимкнені у Linux-версії.", "JS plugins (WebView2) are disabled on Linux."));
         await Task.CompletedTask;
         return;
 #else
@@ -333,7 +333,7 @@ public sealed class PluginBridgeDesktop : IDisposable
 
     private static List<PlaybackEpisodeItem> ParsePlaylist(JsonArray? arr) =>
         arr?.Select(p => new PlaybackEpisodeItem(
-            p?.Str("title") ?? "Видео",
+            p?.Str("title") ?? Prism.Core.I18n.L10n.T("Видео", "Відео", "Video"),
             p?.Str("url") ?? "",
             p?.Int("season") ?? 0,
             p?.Int("episode") ?? 0))
@@ -507,7 +507,7 @@ public sealed class PluginBridgeDesktop : IDisposable
               play: function(cfg){
                 var pl = (cfg && cfg.playlist) || window.__lastPl || [];
                 var mapped = pl.map(function(x){ return { title: String(x.title||''), url: String(x.url||''), season: Number(x.season||0), episode: Number(x.episode||0) }; });
-                post({ type: 'play', title: String((cfg && cfg.title)||'Видео'), url: String((cfg && cfg.url)||''), playlist: mapped });
+                post({ type: 'play', title: String((cfg && cfg.title)||'Video'), url: String((cfg && cfg.url)||''), playlist: mapped });
               }
             }),
             SettingsApi: makeSafeProxy({

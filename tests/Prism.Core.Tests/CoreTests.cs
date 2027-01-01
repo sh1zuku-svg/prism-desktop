@@ -141,4 +141,40 @@ public class CoreTests
         Assert.Equal("http://192.168.1.50:8090", JsonHelpers.NormalizeBaseUrl("192.168.1.50:8090/"));
         Assert.Equal("https://jac.red", JsonHelpers.NormalizeBaseUrl("jacred.xyz"));
     }
+
+    [Fact]
+    public void L10n_SwitchesRuUkEnTranslationsAndFormatsBytes()
+    {
+        var prev = Prism.Core.I18n.L10n.CurrentLanguage;
+        var events = 0;
+        void Handler() => events++;
+        Prism.Core.I18n.L10n.LanguageChanged += Handler;
+        try
+        {
+            Prism.Core.I18n.L10n.SetLanguage("en");
+            Assert.Equal("en", Prism.Core.I18n.L10n.CurrentLanguage);
+            Assert.Equal("Home", Prism.Core.I18n.L10n.Current.NavHome);
+            Assert.Equal("Settings", Prism.Core.I18n.L10n.Current.SettingsTitle);
+            Assert.Equal("2.00 GB", TorrentTitleParser.FormatBytes(2L * 1024L * 1024L * 1024L));
+            Assert.Equal("Favorites", BookmarkTypes.UserCategories[0].Label);
+            Assert.Equal("Action", TmdbApi.MovieGenres[0].Name);
+
+            Prism.Core.I18n.L10n.SetLanguage("uk");
+            Assert.Equal("uk", Prism.Core.I18n.L10n.CurrentLanguage);
+            Assert.Equal("Головна", Prism.Core.I18n.L10n.Current.NavHome);
+            Assert.Equal("Налаштування", Prism.Core.I18n.L10n.Current.SettingsTitle);
+            Assert.Equal("Вибране", BookmarkTypes.UserCategories[0].Label);
+
+            Prism.Core.I18n.L10n.SetLanguage("ru");
+            Assert.Equal("ru", Prism.Core.I18n.L10n.CurrentLanguage);
+            Assert.Equal("Главная", Prism.Core.I18n.L10n.Current.NavHome);
+            Assert.Equal("2.00 ГБ", TorrentTitleParser.FormatBytes(2L * 1024L * 1024L * 1024L));
+            Assert.True(events >= 3);
+        }
+        finally
+        {
+            Prism.Core.I18n.L10n.LanguageChanged -= Handler;
+            Prism.Core.I18n.L10n.SetLanguage(prev);
+        }
+    }
 }
