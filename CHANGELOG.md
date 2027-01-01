@@ -1,5 +1,41 @@
 # Changelog
 
+## v1.1.0 — Mini-Player PiP, Online Subtitles, LAN Cast & Windows Magnet Integration
+
+### English
+- **Player Upgrades (`libmpv` + HUD):**
+  - **Seekbar Hover Timecode Preview:** Hovering over the progress bar now shows a live timestamp tooltip.
+  - **Mini-Player / Always-on-Top PiP (`I`):** Compact borderless 480×270 floating window pinned in the corner of the screen.
+  - **Screenshot Capture (`S`):** One-click PNG frame capture saved to `Pictures\Prism`.
+  - **Online Subtitle Search & Tuning:** Search and load `.srt`/`.vtt` subtitles by TMDB ID directly from the Subtitles drawer, plus subtitle size (`80%–150%`) and audio/subtitle sync delay (`±0.5s`).
+- **Phone ↔ PC LAN Cast Receiver:**
+  - Zero-config UDP discovery (`8196`) + HTTP receiver (`8195`) so **Prism Android** on the same Wi-Fi can discover your PC and cast streams directly into Prism Desktop.
+- **Windows Integration & Continue Watching:**
+  - Added per-user `magnet:` URI & `.torrent` file association in Settings (`HKCU\Software\Classes`) with startup argument handling.
+  - Home screen "Продолжить просмотр" now prioritizes active unfinished timelines (1%–94%).
+
+### Українська
+- **Оновлення плеєра:**
+  - **Попередній перегляд часу на таймлайні:** наведення на смугу перемотування показує точний таймкод.
+  - **Міні-плеєр поверх усіх вікон (`I`):** компактне вікно 480×270 у кутку екрана.
+  - **Скріншот кадра (`S`):** збереження PNG у `Зображення\Prism`.
+  - **Онлайн-пошук субтитрів і синхронізація:** пошук субтитрів за TMDB ID, вибір розміру шрифту та корекція затримки аудіо/субтитрів.
+- **Прийом відео з телефону (LAN Cast) та Windows-інтеграція:**
+  - Автовиявлення ПК у Wi-Fi мережі для миттєвого запуску відео з **Prism Android**.
+  - Прив'язка `magnet:`-посилань і `.torrent`-файлів до Prism Desktop у налаштуваннях.
+
+### Русский
+- **Новые возможности плеера:**
+  - **Таймкод при наведении на полосу перемотки:** точная подсказка времени в точке курсора.
+  - **Мини-плеер поверх окон (PiP, клавиша `I`):** компактное плавающее окно 480×270 в углу экрана.
+  - **Скриншот кадра (клавиша `S`):** сохранение PNG-кадра в папку `Изображения\Prism`.
+  - **Поиск субтитров онлайн и настройка синхронизации:** поиск и загрузка субтитров по TMDB прямо из плеера, выбор размера шрифта (`Мелкие` — `Огромные`) и коррекция задержки звука и субтитров (`±0.5с`).
+- **Приём видео с телефона по Wi-Fi (LAN Cast):**
+  - Встроенный приёмник (порт `8195` + автопоиск в локальной сети) для отправки фильмов напрямую с **Prism Android** на ПК.
+- **Интеграция с Windows и «Продолжить просмотр»:**
+  - Кнопка привязки `magnet:`-ссылок и `.torrent`-файлов к Prism в настройках + обработка аргументов запуска.
+  - На главной странице блок «Продолжить просмотр» теперь в первую очередь поднимает недосмотренные фильмы и серии.
+
 ## v1.0.4 — Clean Vector Player UI & Pure Fullscreen
 
 ### English

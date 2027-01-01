@@ -137,6 +137,9 @@ public record AppSettings
     public bool AutoCheckUpdates { get; init; } = true;
     public string SkippedUpdateTag { get; init; } = "";
     public bool EpisodeNotificationsEnabled { get; init; } = true;
+    public bool LanReceiverEnabled { get; init; } = true;
+    public int LanReceiverPort { get; init; } = 8195;
+    public int IntroSkipSeconds { get; init; } = 85;
 
     public string ActiveTorrServerUrl
     {

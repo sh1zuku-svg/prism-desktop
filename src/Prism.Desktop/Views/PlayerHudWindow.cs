@@ -44,6 +44,9 @@ public sealed class PlayerHudWindow : Window
     private const string PathClose = "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z";
     private const string PathCheck = "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z";
     private const string PathFolder = "M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z";
+    private const string PathCamera = "M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z";
+    private const string PathPip = "M19 7h-8v6h8V7zm2-4H3c-1.1 0-2 .9-2 2v14c0 1.1.9 1.98 2 1.98h18c1.1 0 2-.88 2-1.98V5c0-1.1-.9-2-2-2zm0 16.01H3V4.98h18v14.03z";
+    private const string PathSearch = "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z";
 
     private readonly Grid _root;
     private readonly Grid _hudContainer;
@@ -64,6 +67,8 @@ public sealed class PlayerHudWindow : Window
     private readonly PathIcon _muteIcon;
     private readonly Button _nextEpChip;
     private readonly Slider _seekSlider = new() { Minimum = 0, Maximum = 100 };
+    private readonly Border _seekHoverPill;
+    private readonly TextBlock _seekHoverTxt = new() { FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White };
     private readonly Slider _volumeSlider = new() { Minimum = 0, Maximum = 100, Value = 100, Width = 105 };
     private readonly TextBlock _posTxt = new() { Text = "00:00", Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _statsCenterTxt = new() { Text = "", Foreground = new SolidColorBrush(Color.Parse("#CBD5E1")), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
@@ -102,12 +107,17 @@ public sealed class PlayerHudWindow : Window
     public event Action<int>? VolumeChangedRequested;
     public event Action? MuteToggleRequested;
     public event Action? FullscreenToggleRequested;
+    public event Action? PipToggleRequested;
+    public event Action? ScreenshotRequested;
     public event Action<int>? SwitchEpisodeRequested;
     public event Action<int>? SetAudioTrackRequested;
     public event Action<int>? SetSubtitleTrackRequested;
     public event Action<string>? AddSubtitleFileRequested;
     public event Action<double>? SetSpeedRequested;
     public event Action<float>? SetBoostRequested;
+    public event Action<double>? AdjustAudioDelayRequested;
+    public event Action<double>? AdjustSubtitleDelayRequested;
+    public event Action<double>? SetSubtitleScaleRequested;
     public event Action? CycleAspectRequested;
     public event Action? DownloadRequested;
     public event Action<string?>? OpenExternalRequested;
@@ -152,6 +162,12 @@ public sealed class PlayerHudWindow : Window
         ToolTip.SetTip(_aspectBtn, "Соотношение сторон");
         _aspectBtn.Click += (_, _) => CycleAspectRequested?.Invoke();
 
+        var shotBtn = GlassIconButton(PathCamera, "Скриншот кадра (S)", 17);
+        shotBtn.Click += (_, _) => ScreenshotRequested?.Invoke();
+
+        var pipBtn = GlassIconButton(PathPip, "Мини-плеер поверх окон (I)", 17);
+        pipBtn.Click += (_, _) => PipToggleRequested?.Invoke();
+
         var dlBtn = GlassIconButton(PathDownload, "Скачать в менеджер загрузок", 17);
         dlBtn.Click += (_, _) => DownloadRequested?.Invoke();
 
@@ -178,7 +194,7 @@ public sealed class PlayerHudWindow : Window
             Orientation = Orientation.Horizontal,
             Spacing = 6,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _episodesBtn, audioBtn, subBtn, _speedBtn, _aspectBtn, dlBtn, lockBtn, extBtn, _fsBtn }
+            Children = { _episodesBtn, audioBtn, subBtn, _speedBtn, _aspectBtn, shotBtn, pipBtn, dlBtn, lockBtn, extBtn, _fsBtn }
         };
         var topBar = new Grid
         {
@@ -231,13 +247,35 @@ public sealed class PlayerHudWindow : Window
         _nextEpChip.IsVisible = false;
         _nextEpChip.Click += (_, _) => SwitchEpisodeRequested?.Invoke(1);
 
-        var chipsRow = new StackPanel
+        _seekHoverPill = new Border
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Children = { skipChip, _nextEpChip }
+            IsVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(9, 4),
+            CornerRadius = new CornerRadius(8),
+            Background = new SolidColorBrush(Color.FromArgb(220, 14, 16, 24)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(65, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            Child = _seekHoverTxt
         };
+
+        var chipsRow = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Children =
+            {
+                _seekHoverPill,
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Children = { skipChip, _nextEpChip }
+                }
+            }
+        };
+        Grid.SetColumn(_seekHoverPill, 0);
+        Grid.SetColumn((Control)chipsRow.Children[1], 1);
 
         _muteIcon = MakeIcon(PathVolumeHigh, 18);
         _muteBtn = new Button
@@ -270,6 +308,17 @@ public sealed class PlayerHudWindow : Window
             _isDraggingSeek = false;
             SeekAbsoluteRequested?.Invoke(_seekSlider.Value);
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        _seekSlider.PointerMoved += (_, e) =>
+        {
+            if (_seekSlider.Maximum <= 0 || _seekSlider.Bounds.Width <= 0) return;
+            var x = Math.Clamp(e.GetPosition(_seekSlider).X, 0, _seekSlider.Bounds.Width);
+            var ratio = x / _seekSlider.Bounds.Width;
+            var hoverSec = ratio * _seekSlider.Maximum;
+            _seekHoverTxt.Text = Fmt(hoverSec);
+            _seekHoverPill.Margin = new Thickness(Math.Max(0, x - 24), 0, 0, 0);
+            _seekHoverPill.IsVisible = true;
+        };
+        _seekSlider.PointerExited += (_, _) => _seekHoverPill.IsVisible = false;
         _seekSlider.ValueChanged += (_, e) =>
         {
             if (_updatingFromTick) return;
@@ -534,13 +583,19 @@ public sealed class PlayerHudWindow : Window
 
     private Func<IReadOnlyList<MpvTrackInfo>>? _tracksProvider;
     private Func<(PlaybackQueueContext Queue, double Speed, float BoostDb, int Aspect)>? _stateProvider;
+    private Func<Task<IReadOnlyList<OnlineSubtitleItem>>>? _onlineSubSearchProvider;
+    private Func<OnlineSubtitleItem, Task<string?>>? _onlineSubDownloadProvider;
 
     public void AttachProviders(
         Func<IReadOnlyList<MpvTrackInfo>> tracksProvider,
-        Func<(PlaybackQueueContext Queue, double Speed, float BoostDb, int Aspect)> stateProvider)
+        Func<(PlaybackQueueContext Queue, double Speed, float BoostDb, int Aspect)> stateProvider,
+        Func<Task<IReadOnlyList<OnlineSubtitleItem>>>? onlineSubSearchProvider = null,
+        Func<OnlineSubtitleItem, Task<string?>>? onlineSubDownloadProvider = null)
     {
         _tracksProvider = tracksProvider;
         _stateProvider = stateProvider;
+        _onlineSubSearchProvider = onlineSubSearchProvider;
+        _onlineSubDownloadProvider = onlineSubDownloadProvider;
     }
 
     public void UpdateCountdown(int? secondsLeft, string? nextEpisodeTitle)
@@ -732,6 +787,45 @@ public sealed class PlayerHudWindow : Window
                     body.Children.Add(b);
                 }
 
+                body.Children.Add(UiFactory.Divider());
+                body.Children.Add(new TextBlock { Text = "Размер субтитров и задержка", FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, FontSize = 13 });
+                var subOpts = new WrapPanel();
+                foreach (var (sc, lbl) in new[] { (0.8, "Мелкие"), (1.0, "Обычные"), (1.25, "Крупные"), (1.5, "Огромные") })
+                {
+                    var sb = new Button { Content = lbl, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 5), Focusable = false };
+                    var val = sc;
+                    sb.Click += (_, _) => SetSubtitleScaleRequested?.Invoke(val);
+                    subOpts.Children.Add(sb);
+                }
+                foreach (var (d, lbl) in new[] { (-0.5, "-0.5с"), (0.0, "0с"), (0.5, "+0.5с") })
+                {
+                    var db = new Button { Content = lbl, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 5), Focusable = false };
+                    var val = d;
+                    db.Click += (_, _) => AdjustSubtitleDelayRequested?.Invoke(val);
+                    subOpts.Children.Add(db);
+                }
+                body.Children.Add(subOpts);
+
+                if (_onlineSubSearchProvider is not null && _onlineSubDownloadProvider is not null)
+                {
+                    var searchOnlineBtn = new Button
+                    {
+                        Content = new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal,
+                            Spacing = 8,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            Children = { MakeIcon(PathSearch, 16), new TextBlock { Text = "Найти субтитры онлайн", VerticalAlignment = VerticalAlignment.Center } }
+                        },
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        Classes = { "hud-glass" },
+                        Margin = new Thickness(0, 4, 0, 0),
+                        Focusable = false
+                    };
+                    searchOnlineBtn.Click += (_, _) => OpenOnlineSubtitlesModal();
+                    body.Children.Add(searchOnlineBtn);
+                }
+
                 var pickSubBtn = new Button
                 {
                     Content = new StackPanel
@@ -743,7 +837,7 @@ public sealed class PlayerHudWindow : Window
                     },
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     Classes = { "accent" },
-                    Margin = new Thickness(0, 6, 0, 0),
+                    Margin = new Thickness(0, 4, 0, 0),
                     Focusable = false
                 };
                 pickSubBtn.Click += async (_, _) =>
@@ -757,10 +851,47 @@ public sealed class PlayerHudWindow : Window
         });
     }
 
+    private async void OpenOnlineSubtitlesModal()
+    {
+        if (_onlineSubSearchProvider is null || _onlineSubDownloadProvider is null) return;
+        ShowModal("Поиск субтитров онлайн", body =>
+        {
+            body.Children.Add(new TextBlock { Text = "Поиск субтитров по базе TMDB...", Foreground = Brushes.LightGray });
+        });
+
+        var items = await _onlineSubSearchProvider();
+        if (!_isModalOpen) return;
+
+        _modalBody.Children.Clear();
+        if (items.Count == 0)
+        {
+            _modalBody.Children.Add(new TextBlock { Text = "Субтитры не найдены.", Foreground = Brushes.Gray });
+            return;
+        }
+
+        foreach (var sub in items.Take(25))
+        {
+            var label = $"[{sub.Language.ToUpperInvariant()}] {sub.DisplayName} ({sub.Format})";
+            var b = ModalItemButton(label, false, PathDownload);
+            var chosen = sub;
+            b.Click += async (_, _) =>
+            {
+                CloseModal();
+                ShowFeedback($"Загрузка субтитров ({chosen.Language.ToUpperInvariant()})...");
+                var localPath = await _onlineSubDownloadProvider(chosen);
+                if (!string.IsNullOrWhiteSpace(localPath))
+                    AddSubtitleFileRequested?.Invoke(localPath);
+                else
+                    ShowFeedback("Не удалось загрузить субтитры");
+            };
+            _modalBody.Children.Add(b);
+        }
+    }
+
     private void OpenSpeedAndBoostModal()
     {
         var (_, curSpeed, curBoost, _) = _stateProvider?.Invoke() ?? (default!, 1.0, 0f, 0);
-        ShowModal("Скорость и Усиление звука", body =>
+        ShowModal("Скорость и Звук", body =>
         {
             body.Children.Add(new TextBlock { Text = "Скорость воспроизведения", FontWeight = FontWeight.SemiBold, Foreground = Brushes.White });
             var spWrap = new WrapPanel();
@@ -786,6 +917,18 @@ public sealed class PlayerHudWindow : Window
                 bsWrap.Children.Add(b);
             }
             body.Children.Add(bsWrap);
+
+            body.Children.Add(UiFactory.Divider());
+            body.Children.Add(new TextBlock { Text = "Задержка аудио (рассинхрон)", FontWeight = FontWeight.SemiBold, Foreground = Brushes.White });
+            var adWrap = new WrapPanel();
+            foreach (var (d, lbl) in new[] { (-0.5, "-0.5с"), (-0.1, "-0.1с"), (0.0, "Сброс 0с"), (0.1, "+0.1с"), (0.5, "+0.5с") })
+            {
+                var b = new Button { Content = lbl, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 6), Focusable = false };
+                var val = d;
+                b.Click += (_, _) => AdjustAudioDelayRequested?.Invoke(val);
+                adWrap.Children.Add(b);
+            }
+            body.Children.Add(adWrap);
         });
     }
 

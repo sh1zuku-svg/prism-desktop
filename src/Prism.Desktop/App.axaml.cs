@@ -50,6 +50,12 @@ public sealed partial class App : Application
             desktop.MainWindow = _mainWindow;
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+            if (desktop.Args is { Length: > 0 } args && !string.IsNullOrWhiteSpace(args[0]))
+            {
+                var arg = args[0];
+                _mainWindow.Opened += (_, _) => _ = _mainWindow.HandleExternalArgAsync(arg);
+            }
+
             SetupTrayIcon(desktop);
             StartBackgroundServices();
 

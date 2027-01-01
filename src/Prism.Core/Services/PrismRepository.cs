@@ -182,4 +182,27 @@ public sealed class PrismRepository
         TimelinesChanged?.Invoke();
         PluginsChanged?.Invoke();
     }
+
+    public async Task<List<(MediaItem Item, TimelineEntry Timeline)>> GetContinueWatchingAsync(int limit = 15)
+    {
+        var timelines = await _db.GetAllTimelinesAsync();
+        var bookmarks = await _db.GetBookmarksAsync();
+        var byCard = bookmarks
+            .GroupBy(b => b.CardId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.UpdatedAt).First().ToMediaItem());
+
+        var result = new List<(MediaItem, TimelineEntry)>();
+        var seenCards = new HashSet<int>();
+        foreach (var t in timelines)
+        {
+            if (t.Percent < 1 || t.Percent >= 95) continue;
+            if (!seenCards.Add(t.CardId)) continue;
+            if (byCard.TryGetValue(t.CardId, out var item))
+            {
+                result.Add((item, t));
+                if (result.Count >= limit) break;
+            }
+        }
+        return result;
+    }
 }

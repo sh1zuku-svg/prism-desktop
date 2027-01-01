@@ -42,6 +42,10 @@ public sealed class MainWindow : AppWindow
     private PlayerView? _activePlayer;
     private WindowState _stateBeforeFullscreen = WindowState.Normal;
     private bool _isPlayerFullscreen;
+    private bool _isPlayerPip;
+    private PixelPoint _posBeforePip;
+    private Size _sizeBeforePip = new(1340, 860);
+    private readonly LanCastServer _lanCast = new();
     private string? _lastModalShownId;
     private bool _forceClose;
     private DispatcherTimer? _toastTimer;
@@ -366,6 +370,25 @@ public sealed class MainWindow : AppWindow
             _ = _pluginBridge.SyncPluginsAsync(hwnd, enabledPlugins);
         }
 
+        _lanCast.PlayRequested += req =>
+            Dispatcher.UIThread.Post(() =>
+            {
+                RestoreFromTray();
+                var q = new PlaybackQueueContext(
+                    req.TorrHash,
+                    new[] { new PlaybackEpisodeItem(req.Title, req.Url, req.Season, req.Episode) },
+                    0,
+                    req.CardId,
+                    req.MediaType,
+                    null);
+                OpenPlayer(req.Url, req.Title, q);
+                ShowToast($"Принято с телефона: {req.Title}");
+            });
+        if (_c.SettingsRepo.CurrentSettings.LanReceiverEnabled)
+        {
+            _lanCast.Start(_c.SettingsRepo.CurrentSettings.LanReceiverPort);
+        }
+
         _ = CheckUpdatesOnStartupAsync();
     }
 
@@ -558,7 +581,8 @@ public sealed class MainWindow : AppWindow
             title,
             queue,
             onClose: ClosePlayer,
-            onToggleFullscreen: SetFullscreen);
+            onToggleFullscreen: SetFullscreen,
+            onTogglePip: SetPipMode);
         _activePlayer = player;
         _playerOverlay.Children.Clear();
         _playerOverlay.Children.Add(player);
@@ -572,6 +596,7 @@ public sealed class MainWindow : AppWindow
     private void ClosePlayer()
     {
         if (_activePlayer is null) return;
+        SetPipMode(false);
         SetFullscreen(false);
         _playerOverlay.IsVisible = false;
         _playerOverlay.Children.Clear();
@@ -583,6 +608,83 @@ public sealed class MainWindow : AppWindow
         _headerTitleTxt.Text = "Prism";
         _backBtn.IsEnabled = _backStack.Count > 0;
         _discord.SetBrowsing("В каталоге Prism");
+    }
+
+    private void SetPipMode(bool pip)
+    {
+        if (pip == _isPlayerPip) return;
+        _isPlayerPip = pip;
+
+        if (pip)
+        {
+            _posBeforePip = Position;
+            _sizeBeforePip = new Size(Width, Height);
+            _titleBarRow.IsVisible = false;
+            _nav.IsVisible = false;
+            _toastBanner.IsVisible = false;
+            Grid.SetRow(_playerOverlay, 0);
+            Grid.SetRowSpan(_playerOverlay, 2);
+
+            TitleBar.Height = 0;
+            TitleBar.ExtendsContentIntoTitleBar = false;
+            SystemDecorations = SystemDecorations.None;
+            WindowState = WindowState.Normal;
+            Topmost = true;
+            MinWidth = 320;
+            MinHeight = 180;
+            Width = 480;
+            Height = 270;
+
+            var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+            if (screen is not null)
+            {
+                var wa = screen.WorkingArea;
+                Position = new PixelPoint(wa.Right - 500, wa.Bottom - 290);
+            }
+        }
+        else
+        {
+            Topmost = false;
+            MinWidth = 960;
+            MinHeight = 640;
+            SystemDecorations = SystemDecorations.Full;
+            TitleBar.ExtendsContentIntoTitleBar = true;
+            TitleBar.TitleBarHitTestType = TitleBarHitTestType.Complex;
+            TitleBar.Height = 46;
+
+            Width = Math.Max(960, _sizeBeforePip.Width);
+            Height = Math.Max(640, _sizeBeforePip.Height);
+            Position = _posBeforePip;
+
+            Grid.SetRow(_playerOverlay, 1);
+            Grid.SetRowSpan(_playerOverlay, 1);
+            _titleBarRow.IsVisible = true;
+            if (_activePlayer is null)
+                _nav.IsVisible = true;
+        }
+    }
+
+    public async Task HandleExternalArgAsync(string arg)
+    {
+        try
+        {
+            if (arg.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase))
+            {
+                ShowToast("Добавление magnet-ссылки в TorrServer...");
+                var (torrent, _) = await _c.TorrServer.AddAndWaitForFilesAsync(arg, "Magnet", "", null);
+                if (torrent is not null)
+                {
+                    NavigateTo(() => new MyTorrentsView(_c, OpenPlayer), pushBack: false, navTag: "mytorrents");
+                    ShowToast($"Торрент добавлен: {torrent.Title}");
+                }
+            }
+            else if (File.Exists(arg) && arg.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase))
+            {
+                ShowToast($"Открытие {Path.GetFileName(arg)}...");
+                NavigateTo(() => new MyTorrentsView(_c, OpenPlayer), pushBack: false, navTag: "mytorrents");
+            }
+        }
+        catch { }
     }
 
     private void SetFullscreen(bool fullscreen)
@@ -807,6 +909,7 @@ public sealed class MainWindow : AppWindow
     {
         _forceClose = true;
         _statusTimer?.Stop();
+        _lanCast.Dispose();
         ClosePlayer();
         Close();
     }

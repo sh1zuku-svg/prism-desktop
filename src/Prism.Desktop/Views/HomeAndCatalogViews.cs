@@ -77,14 +77,22 @@ public sealed class HomeView : UserControl
                 ? await _container.Cub.LoadCubHomeRowsAsync()
                 : await _container.Tmdb.LoadHomeRowsAsync(isChild);
 
+            var continueItems = (await _container.Repository.GetContinueWatchingAsync(12))
+                .Select(x => x.Item)
+                .ToList();
             var history = (await _container.Database.GetBookmarksAsync(BookmarkTypes.History))
                 .Select(b => b.ToMediaItem())
                 .Take(16)
                 .ToList();
+            var continueRow = continueItems
+                .Concat(history)
+                .DistinctBy(m => m.Id)
+                .Take(16)
+                .ToList();
 
             var merged = new List<ContentRow>();
-            if (history.Count > 0)
-                merged.Add(new ContentRow("continue", "Продолжить просмотр", history, HasMore: false));
+            if (continueRow.Count > 0)
+                merged.Add(new ContentRow("continue", "Продолжить просмотр", continueRow, HasMore: false));
             merged.AddRange(rows);
             _coreRows = merged;
 

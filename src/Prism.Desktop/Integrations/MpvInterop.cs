@@ -327,6 +327,47 @@ public sealed class MpvEngine : IDisposable
         }
     }
 
+    public void SetAudioDelay(double seconds)
+    {
+        lock (_lock)
+        {
+            if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "audio-delay", seconds.ToString("0.###", CultureInfo.InvariantCulture));
+        }
+    }
+
+    public void SetSubtitleDelay(double seconds)
+    {
+        lock (_lock)
+        {
+            if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "sub-delay", seconds.ToString("0.###", CultureInfo.InvariantCulture));
+        }
+    }
+
+    public void SetSubtitleScale(double scale)
+    {
+        lock (_lock)
+        {
+            if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "sub-scale", Math.Clamp(scale, 0.5, 2.5).ToString("0.00", CultureInfo.InvariantCulture));
+        }
+    }
+
+    public bool TakeScreenshot(string outputPath)
+    {
+        lock (_lock)
+        {
+            if (_ctx == IntPtr.Zero) return false;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+                return MpvNative.Command(_ctx, "screenshot-to-file", outputPath, "subtitles") >= 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
     public (double PositionSec, double DurationSec, bool Paused, bool Buffering, bool EofReached) ReadState()
     {
         lock (_lock)

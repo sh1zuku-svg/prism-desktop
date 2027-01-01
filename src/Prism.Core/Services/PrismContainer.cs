@@ -18,6 +18,8 @@ public sealed class PrismContainer : IDisposable
     public PrismDownloadManager DownloadManager { get; }
     public PrismRepository Repository { get; }
     public AppUpdater Updater { get; }
+    public OnlineSubtitleService OnlineSubtitles { get; }
+    public SyncBackupService SyncBackup { get; }
 
     public PlaybackQueueContext? ActivePlaybackQueue { get; set; }
 
@@ -43,6 +45,8 @@ public sealed class PrismContainer : IDisposable
         DownloadManager = new PrismDownloadManager(Http, Database, SettingsRepo);
         Repository = new PrismRepository(Database, SettingsRepo, Tmdb, Cub);
         Updater = new AppUpdater(Http, currentVersion ?? "1.0.0");
+        OnlineSubtitles = new OnlineSubtitleService(Http);
+        SyncBackup = new SyncBackupService(Database, SettingsRepo);
     }
 
     public void Dispose()

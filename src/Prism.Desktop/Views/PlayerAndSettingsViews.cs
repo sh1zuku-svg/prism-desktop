@@ -22,6 +22,7 @@ public sealed class PlayerView : UserControl, IDisposable
     private readonly DiscordRpcService _discordRpc;
     private readonly Action _onClose;
     private readonly Action<bool> _onToggleFullscreen;
+    private readonly Action<bool>? _onTogglePip;
 
     private readonly MpvEngine _mpv = new();
     private readonly MpvVideoHost _videoHost = new();
@@ -44,11 +45,14 @@ public sealed class PlayerView : UserControl, IDisposable
 
     private long _seekCooldownUntilMs;
     private bool _isFullscreen;
+    private bool _isPip;
     private bool _isMuted;
     private int _volume = 100;
     private int _aspectMode;
     private float _boostDb;
     private double _speed = 1.0;
+    private double _audioDelaySec;
+    private double _subDelaySec;
     private bool _autoAdvanced;
     private int? _nextCountdownSec;
     private int _tickCount;
@@ -63,7 +67,8 @@ public sealed class PlayerView : UserControl, IDisposable
         string title,
         PlaybackQueueContext queue,
         Action onClose,
-        Action<bool> onToggleFullscreen)
+        Action<bool> onToggleFullscreen,
+        Action<bool>? onTogglePip = null)
     {
         _container = container;
         _smtc = smtc;
@@ -73,6 +78,7 @@ public sealed class PlayerView : UserControl, IDisposable
         _queue = queue;
         _onClose = onClose;
         _onToggleFullscreen = onToggleFullscreen;
+        _onTogglePip = onTogglePip;
 
         Focusable = true;
         KeyDown += OnPlayerKeyDown;
@@ -182,7 +188,13 @@ public sealed class PlayerView : UserControl, IDisposable
         _hud = new PlayerHudWindow(step);
         _hud.AttachProviders(
             () => _mpv.GetTracks(),
-            () => (_queue, _speed, _boostDb, _aspectMode));
+            () => (_queue, _speed, _boostDb, _aspectMode),
+            () =>
+            {
+                var item = CurrentItem();
+                return _container.OnlineSubtitles.SearchAsync(_queue.CardId, _queue.MediaType, item.Season, item.Episode);
+            },
+            sub => _container.OnlineSubtitles.DownloadToTempAsync(sub));
 
         _hud.ClosePlayerRequested += () => _onClose();
         _hud.PlayPauseRequested += () => _mpv.TogglePause();
@@ -195,6 +207,8 @@ public sealed class PlayerView : UserControl, IDisposable
         };
         _hud.MuteToggleRequested += ToggleMute;
         _hud.FullscreenToggleRequested += ToggleFullscreen;
+        _hud.PipToggleRequested += TogglePip;
+        _hud.ScreenshotRequested += CaptureScreenshot;
         _hud.SwitchEpisodeRequested += rel => SwitchToEpisode(_queue.CurrentIndex + rel);
         _hud.SetAudioTrackRequested += id =>
         {
@@ -224,6 +238,23 @@ public sealed class PlayerView : UserControl, IDisposable
             _mpv.SetAudioBoostDb(db);
             _hud?.UpdateEffectLabels(_speed, _boostDb, _aspectMode);
             _hud?.ShowFeedback(db <= 0.1f ? "Усиление выкл" : $"Усиление +{db:0} dB");
+        };
+        _hud.AdjustAudioDelayRequested += delta =>
+        {
+            _audioDelaySec = Math.Abs(delta) < 0.001 ? 0 : Math.Round(_audioDelaySec + delta, 2);
+            _mpv.SetAudioDelay(_audioDelaySec);
+            _hud?.ShowFeedback($"Задержка аудио: {_audioDelaySec:+0.0;-0.0;0}с");
+        };
+        _hud.AdjustSubtitleDelayRequested += delta =>
+        {
+            _subDelaySec = Math.Abs(delta) < 0.001 ? 0 : Math.Round(_subDelaySec + delta, 2);
+            _mpv.SetSubtitleDelay(_subDelaySec);
+            _hud?.ShowFeedback($"Задержка субтитров: {_subDelaySec:+0.0;-0.0;0}с");
+        };
+        _hud.SetSubtitleScaleRequested += scale =>
+        {
+            _mpv.SetSubtitleScale(scale);
+            _hud?.ShowFeedback($"Размер субтитров: {(int)(scale * 100)}%");
         };
         _hud.CycleAspectRequested += () =>
         {
@@ -473,6 +504,8 @@ public sealed class PlayerView : UserControl, IDisposable
                 break;
             case Key.M: ToggleMute(); e.Handled = true; break;
             case Key.F: case Key.F11: ToggleFullscreen(); e.Handled = true; break;
+            case Key.I: TogglePip(); e.Handled = true; break;
+            case Key.S: CaptureScreenshot(); e.Handled = true; break;
             case Key.H: _hud?.ToggleHudVisibility(); e.Handled = true; break;
             case Key.OemOpenBrackets:
                 _speed = Math.Max(0.25, Math.Round(_speed - 0.25, 2));
@@ -491,7 +524,9 @@ public sealed class PlayerView : UserControl, IDisposable
             case Key.N: SwitchToEpisode(_queue.CurrentIndex + 1); e.Handled = true; break;
             case Key.P: SwitchToEpisode(_queue.CurrentIndex - 1); e.Handled = true; break;
             case Key.Escape:
-                if (_isFullscreen) ToggleFullscreen(); else _onClose();
+                if (_isPip) TogglePip();
+                else if (_isFullscreen) ToggleFullscreen();
+                else _onClose();
                 e.Handled = true;
                 break;
         }
@@ -499,11 +534,42 @@ public sealed class PlayerView : UserControl, IDisposable
 
     private void ToggleFullscreen()
     {
+        if (_isPip)
+        {
+            _isPip = false;
+            _onTogglePip?.Invoke(false);
+        }
         _isFullscreen = !_isFullscreen;
         _onToggleFullscreen(_isFullscreen);
         _hud?.WakeHud();
         Dispatcher.UIThread.Post(SyncHudBounds, DispatcherPriority.Render);
         Dispatcher.UIThread.Post(SyncHudBounds, DispatcherPriority.Background);
+    }
+
+    private void TogglePip()
+    {
+        if (_onTogglePip is null) return;
+        if (_isFullscreen)
+        {
+            _isFullscreen = false;
+            _onToggleFullscreen(false);
+        }
+        _isPip = !_isPip;
+        _onTogglePip(_isPip);
+        _hud?.ShowFeedback(_isPip ? "Мини-плеер (поверх окон)" : "Обычный режим");
+        Dispatcher.UIThread.Post(SyncHudBounds, DispatcherPriority.Render);
+        Dispatcher.UIThread.Post(SyncHudBounds, DispatcherPriority.Background);
+    }
+
+    private void CaptureScreenshot()
+    {
+        var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        var dir = Path.Combine(string.IsNullOrWhiteSpace(pictures) ? Path.GetTempPath() : pictures, "Prism");
+        var file = Path.Combine(dir, $"Prism_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+        if (_mpv.TakeScreenshot(file))
+            _hud?.ShowFeedback($"Скриншот сохранён: {Path.GetFileName(file)}");
+        else
+            _hud?.ShowFeedback("Не удалось сохранить скриншот");
     }
 
     private void LaunchExternal(string? explicitExePath)
@@ -960,6 +1026,19 @@ public sealed class SettingsView : UserControl
             }
         };
 
+        var lanCastSw = new ToggleSwitch { IsChecked = s.LanReceiverEnabled, OnContent = "Вкл", OffContent = "Выкл" };
+        lanCastSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { LanReceiverEnabled = lanCastSw.IsChecked == true });
+
+        var magnetBtn = new Button
+        {
+            Content = WindowsUriAssociation.IsMagnetRegistered() ? "Зарегистрировано ✓" : "Привязать magnet: и .torrent"
+        };
+        magnetBtn.Click += (_, _) =>
+        {
+            var ok = WindowsUriAssociation.RegisterMagnetAndTorrent();
+            magnetBtn.Content = ok ? "Зарегистрировано ✓" : "Ошибка регистрации";
+        };
+
         var checkUpdateBtn = new Button { Content = "Проверить обновления", Classes = { "accent" } };
         checkUpdateBtn.Click += async (_, _) =>
         {
@@ -968,7 +1047,7 @@ public sealed class SettingsView : UserControl
             else await UiFactory.ShowMessageAsync(TopLevel.GetTopLevel(this), "Обновления", err ?? $"Установлена актуальная версия v{_container.Updater.CurrentVersion}");
         };
 
-        root.Children.Add(SectionHeader("💾", "Загрузки, кэш и обновления"));
+        root.Children.Add(SectionHeader("💾", "Загрузки, синхронизация и Windows"));
         root.Children.Add(UiFactory.SurfaceCard(new StackPanel
         {
             Spacing = 2,
@@ -978,9 +1057,13 @@ public sealed class SettingsView : UserControl
                 UiFactory.Divider(),
                 UiFactory.SettingRow("Параллельных загрузок", "Максимум одновременных скачиваний", concBox),
                 UiFactory.Divider(),
+                UiFactory.SettingRow("Приём видео с телефона (LAN Cast)", $"Адрес ПК в локальной сети: {LanCastServer.GetLocalIpHint()}:{s.LanReceiverPort} (перезапуск при смене)", lanCastSw),
+                UiFactory.Divider(),
+                UiFactory.SettingRow("Ссылки magnet: и файлы .torrent", "Открывать торрент-ссылки из браузера напрямую в Prism Desktop", magnetBtn),
+                UiFactory.Divider(),
                 UiFactory.SettingRow("Кэш постеров", "Временные изображения TMDB на диске", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { cacheTxt, clearCacheBtn } }),
                 UiFactory.Divider(),
-                UiFactory.SettingRow("Резервная копия", "Сохранение настроек, закладок, истории и списка плагинов", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { exportBtn, importBtn } }),
+                UiFactory.SettingRow("Резервная копия (ПК ↔ Телефон)", "Экспорт и импорт закладок, таймкодов, истории и плагинов", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { exportBtn, importBtn } }),
                 UiFactory.Divider(),
                 UiFactory.SettingRow($"Prism Desktop v{_container.Updater.CurrentVersion}", "Проверка новых релизов на GitHub (sh1zuku-svg/prism-desktop)", checkUpdateBtn)
             }
