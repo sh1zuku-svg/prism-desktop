@@ -23,6 +23,7 @@ public static class WindowsThemeManager
 
     public static Color GetSystemAccentOrDefault()
     {
+#if WINDOWS
         if (OperatingSystem.IsWindows())
         {
             try
@@ -33,6 +34,7 @@ public static class WindowsThemeManager
             }
             catch { /* fallback below */ }
         }
+#endif
         return Color.Parse("#F5B841");
     }
 

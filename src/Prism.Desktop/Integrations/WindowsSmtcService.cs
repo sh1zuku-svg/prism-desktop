@@ -1,12 +1,16 @@
+#if WINDOWS
 using Windows.Media;
 using Windows.Media.Playback;
+#endif
 
 namespace Prism.Desktop.Integrations;
 
 public sealed class WindowsSmtcService : IDisposable
 {
+#if WINDOWS
     private MediaPlayer? _dummyPlayer;
     private SystemMediaTransportControls? _smtc;
+#endif
 
     public event Action? PlayRequested;
     public event Action? PauseRequested;
@@ -15,6 +19,7 @@ public sealed class WindowsSmtcService : IDisposable
 
     public void Initialize(bool enabled)
     {
+#if WINDOWS
         if (!OperatingSystem.IsWindows() || !enabled) return;
         if (_smtc is not null) return;
         try
@@ -33,10 +38,12 @@ public sealed class WindowsSmtcService : IDisposable
         {
             Dispose();
         }
+#endif
     }
 
     public void UpdateNowPlaying(string title, string subtitle, bool isPlaying)
     {
+#if WINDOWS
         if (_smtc is null) return;
         try
         {
@@ -50,10 +57,12 @@ public sealed class WindowsSmtcService : IDisposable
             updater.Update();
         }
         catch { /* ignore */ }
+#endif
     }
 
     public void Clear()
     {
+#if WINDOWS
         if (_smtc is null) return;
         try
         {
@@ -62,8 +71,10 @@ public sealed class WindowsSmtcService : IDisposable
             _smtc.DisplayUpdater.Update();
         }
         catch { /* ignore */ }
+#endif
     }
 
+#if WINDOWS
     private void OnButtonPressed(SystemMediaTransportControls sender, SystemMediaTransportControlsButtonPressedEventArgs args)
     {
         switch (args.Button)
@@ -82,9 +93,11 @@ public sealed class WindowsSmtcService : IDisposable
                 break;
         }
     }
+#endif
 
     public void Dispose()
     {
+#if WINDOWS
         if (_smtc is not null)
         {
             try { _smtc.ButtonPressed -= OnButtonPressed; } catch { }
@@ -92,5 +105,11 @@ public sealed class WindowsSmtcService : IDisposable
         }
         try { _dummyPlayer?.Dispose(); } catch { }
         _dummyPlayer = null;
+#else
+        _ = PlayRequested;
+        _ = PauseRequested;
+        _ = NextRequested;
+        _ = PreviousRequested;
+#endif
     }
 }

@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.Runtime.Versioning;
+#if WINDOWS
 using Microsoft.Win32;
+#endif
 
 namespace Prism.Desktop.Integrations;
 
@@ -7,6 +10,15 @@ public static class WindowsUriAssociation
 {
     public static bool IsMagnetRegistered()
     {
+        if (OperatingSystem.IsLinux())
+        {
+            var desktopFile = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "applications", "prism-desktop.desktop");
+            return File.Exists(desktopFile);
+        }
+
+#if WINDOWS
         if (!OperatingSystem.IsWindows()) return false;
         try
         {
@@ -18,14 +30,21 @@ public static class WindowsUriAssociation
         {
             return false;
         }
+#else
+        return false;
+#endif
     }
 
     public static bool RegisterMagnetAndTorrent()
     {
-        if (!OperatingSystem.IsWindows()) return false;
         var exe = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(exe)) return false;
 
+        if (OperatingSystem.IsLinux())
+            return RegisterLinuxDesktopAndMime(exe);
+
+#if WINDOWS
+        if (!OperatingSystem.IsWindows()) return false;
         try
         {
             RegisterProtocol(exe);
@@ -36,8 +55,44 @@ public static class WindowsUriAssociation
         {
             return false;
         }
+#else
+        return false;
+#endif
     }
 
+    private static bool RegisterLinuxDesktopAndMime(string exe)
+    {
+        try
+        {
+            var appsDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "applications");
+            Directory.CreateDirectory(appsDir);
+            var desktopPath = Path.Combine(appsDir, "prism-desktop.desktop");
+            var content = $"""
+                [Desktop Entry]
+                Type=Application
+                Name=Prism Desktop
+                Comment=Cinema, Torrents & TorrServer Player
+                Exec="{exe}" %u
+                Terminal=false
+                Categories=AudioVideo;Video;Player;
+                MimeType=x-scheme-handler/magnet;application/x-bittorrent;
+                StartupWMClass=PrismDesktop
+                """;
+            File.WriteAllText(desktopPath, content);
+
+            Process.Start(new ProcessStartInfo("xdg-mime", "default prism-desktop.desktop x-scheme-handler/magnet") { UseShellExecute = false });
+            Process.Start(new ProcessStartInfo("xdg-mime", "default prism-desktop.desktop application/x-bittorrent") { UseShellExecute = false });
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+#if WINDOWS
     [SupportedOSPlatform("windows")]
     private static void RegisterProtocol(string exe)
     {
@@ -62,4 +117,5 @@ public static class WindowsUriAssociation
         using var cmd = Registry.CurrentUser.CreateSubKey(@"Software\Classes\PrismDesktop.Torrent\shell\open\command");
         cmd.SetValue("", $"\"{exe}\" \"%1\"");
     }
+#endif
 }

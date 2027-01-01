@@ -2,8 +2,12 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.OpenGL;
+using Avalonia.OpenGL.Controls;
 using Avalonia.Platform;
+using Avalonia.Threading;
 
 namespace Prism.Desktop.Integrations;
 
@@ -17,15 +21,35 @@ public static class MpvLibraryLocator
 
     public static string? FindMpvDll()
     {
-        var names = new[] { "libmpv-2.dll", "mpv-2.dll", "mpv-1.dll" };
-        var dirs = new[]
+        if (OperatingSystem.IsWindows())
+        {
+            var names = new[] { "libmpv-2.dll", "mpv-2.dll", "mpv-1.dll" };
+            var dirs = new[] { AppContext.BaseDirectory, LocalBinDir };
+            foreach (var dir in dirs)
+            {
+                foreach (var n in names)
+                {
+                    var p = Path.Combine(dir, n);
+                    if (File.Exists(p)) return p;
+                }
+            }
+            return null;
+        }
+
+        var unixNames = new[] { "libmpv.so.2", "libmpv.so", "libmpv.so.1" };
+        var unixDirs = new[]
         {
             AppContext.BaseDirectory,
-            LocalBinDir
+            LocalBinDir,
+            "/usr/lib/x86_64-linux-gnu",
+            "/usr/lib/aarch64-linux-gnu",
+            "/usr/lib64",
+            "/usr/lib",
+            "/usr/local/lib"
         };
-        foreach (var dir in dirs)
+        foreach (var dir in unixDirs)
         {
-            foreach (var n in names)
+            foreach (var n in unixNames)
             {
                 var p = Path.Combine(dir, n);
                 if (File.Exists(p)) return p;
@@ -34,7 +58,7 @@ public static class MpvLibraryLocator
         return null;
     }
 
-    public static bool IsAvailable => FindMpvDll() is not null;
+    public static bool IsAvailable => MpvNative.EnsureLoaded();
 }
 
 internal static unsafe class MpvNative
@@ -46,8 +70,14 @@ internal static unsafe class MpvNative
         if (_libHandle != IntPtr.Zero) return true;
         var path = MpvLibraryLocator.FindMpvDll();
         if (path is not null && NativeLibrary.TryLoad(path, out _libHandle)) return true;
-        if (NativeLibrary.TryLoad("libmpv-2.dll", out _libHandle)) return true;
-        if (NativeLibrary.TryLoad("mpv-2.dll", out _libHandle)) return true;
+
+        var fallbacks = OperatingSystem.IsWindows()
+            ? new[] { "libmpv-2.dll", "mpv-2.dll" }
+            : new[] { "libmpv.so.2", "libmpv.so", "libmpv.so.1" };
+        foreach (var fb in fallbacks)
+        {
+            if (NativeLibrary.TryLoad(fb, out _libHandle)) return true;
+        }
         return false;
     }
 
@@ -68,6 +98,51 @@ internal static unsafe class MpvNative
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate void FreeFn(IntPtr data);
 
+    // mpv render_gl API
+    internal const int MpvRenderParamInvalid = 0;
+    internal const int MpvRenderParamApiType = 1;
+    internal const int MpvRenderParamOpenglInitParams = 2;
+    internal const int MpvRenderParamOpenglFbo = 3;
+    internal const int MpvRenderParamFlipY = 4;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MpvRenderParam
+    {
+        public int Type;
+        public IntPtr Data;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MpvOpenGlInitParams
+    {
+        public IntPtr GetProcAddress;
+        public IntPtr GetProcAddressCtx;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MpvOpenGlFbo
+    {
+        public int Fbo;
+        public int W;
+        public int H;
+        public int InternalFormat;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate IntPtr GetProcAddressCallback(IntPtr ctx, byte* name);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void RenderUpdateCallback(IntPtr ctx);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int RenderContextCreateFn(out IntPtr res, IntPtr mpv, MpvRenderParam* paramList);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void RenderContextSetUpdateCallbackFn(IntPtr ctx, IntPtr callback, IntPtr callbackCtx);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate ulong RenderContextUpdateFn(IntPtr ctx);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int RenderContextRenderFn(IntPtr ctx, MpvRenderParam* paramList);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void RenderContextFreeFn(IntPtr ctx);
+
     private static T GetExport<T>(string name) where T : Delegate
     {
         EnsureLoaded();
@@ -78,6 +153,17 @@ internal static unsafe class MpvNative
     public static int Initialize(IntPtr ctx) => GetExport<InitializeFn>("mpv_initialize")(ctx);
     public static void TerminateDestroy(IntPtr ctx) => GetExport<TerminateDestroyFn>("mpv_terminate_destroy")(ctx);
     public static void Free(IntPtr ptr) => GetExport<FreeFn>("mpv_free")(ptr);
+
+    public static int RenderContextCreate(out IntPtr res, IntPtr mpv, MpvRenderParam* paramList) =>
+        GetExport<RenderContextCreateFn>("mpv_render_context_create")(out res, mpv, paramList);
+    public static void RenderContextSetUpdateCallback(IntPtr ctx, IntPtr callback, IntPtr callbackCtx) =>
+        GetExport<RenderContextSetUpdateCallbackFn>("mpv_render_context_set_update_callback")(ctx, callback, callbackCtx);
+    public static ulong RenderContextUpdate(IntPtr ctx) =>
+        GetExport<RenderContextUpdateFn>("mpv_render_context_update")(ctx);
+    public static int RenderContextRender(IntPtr ctx, MpvRenderParam* paramList) =>
+        GetExport<RenderContextRenderFn>("mpv_render_context_render")(ctx, paramList);
+    public static void RenderContextFree(IntPtr ctx) =>
+        GetExport<RenderContextFreeFn>("mpv_render_context_free")(ctx);
 
     public static int SetOption(IntPtr ctx, string name, string value)
     {
@@ -131,14 +217,28 @@ internal static unsafe class MpvNative
     }
 }
 
-public sealed class MpvEngine : IDisposable
+public sealed unsafe class MpvEngine : IDisposable
 {
     private IntPtr _ctx = IntPtr.Zero;
+    private IntPtr _renderCtx = IntPtr.Zero;
     private readonly object _lock = new();
+
+    private MpvNative.GetProcAddressCallback? _procDelegate;
+    private MpvNative.RenderUpdateCallback? _updateDelegate;
 
     public bool IsInitialized => _ctx != IntPtr.Zero;
 
     public bool Initialize(IntPtr windowHandle, bool hardwareDecoding = true)
+    {
+        return InitializeCore(windowHandle, useOpenGl: false, hardwareDecoding);
+    }
+
+    public bool InitializeOpenGl(bool hardwareDecoding = true)
+    {
+        return InitializeCore(IntPtr.Zero, useOpenGl: true, hardwareDecoding);
+    }
+
+    private bool InitializeCore(IntPtr windowHandle, bool useOpenGl, bool hardwareDecoding)
     {
         lock (_lock)
         {
@@ -150,8 +250,16 @@ public sealed class MpvEngine : IDisposable
                 _ctx = MpvNative.Create();
                 if (_ctx == IntPtr.Zero) return false;
 
-                MpvNative.SetOption(_ctx, "wid", windowHandle.ToInt64().ToString(CultureInfo.InvariantCulture));
-                MpvNative.SetOption(_ctx, "vo", "gpu");
+                if (useOpenGl)
+                {
+                    MpvNative.SetOption(_ctx, "vo", "libmpv");
+                }
+                else
+                {
+                    MpvNative.SetOption(_ctx, "wid", windowHandle.ToInt64().ToString(CultureInfo.InvariantCulture));
+                    MpvNative.SetOption(_ctx, "vo", "gpu");
+                }
+
                 MpvNative.SetOption(_ctx, "hwdec", hardwareDecoding ? "auto-safe" : "no");
                 MpvNative.SetOption(_ctx, "keep-open", "yes");
                 MpvNative.SetOption(_ctx, "idle", "yes");
@@ -185,6 +293,91 @@ public sealed class MpvEngine : IDisposable
                 }
                 return false;
             }
+        }
+    }
+
+    public bool CreateRenderContext(Func<string, IntPtr> getProcAddress, Action onFrameAvailable)
+    {
+        lock (_lock)
+        {
+            if (_ctx == IntPtr.Zero) return false;
+            if (_renderCtx != IntPtr.Zero) return true;
+
+            try
+            {
+                _procDelegate = (_, namePtr) =>
+                {
+                    var name = Marshal.PtrToStringUTF8((IntPtr)namePtr);
+                    return string.IsNullOrEmpty(name) ? IntPtr.Zero : getProcAddress(name);
+                };
+                _updateDelegate = _ => onFrameAvailable();
+
+                var apiBytes = Encoding.UTF8.GetBytes("opengl\0");
+                var initParams = new MpvNative.MpvOpenGlInitParams
+                {
+                    GetProcAddress = Marshal.GetFunctionPointerForDelegate(_procDelegate),
+                    GetProcAddressCtx = IntPtr.Zero
+                };
+
+                fixed (byte* pApi = apiBytes)
+                {
+                    var prms = stackalloc MpvNative.MpvRenderParam[3];
+                    prms[0] = new MpvNative.MpvRenderParam { Type = MpvNative.MpvRenderParamApiType, Data = (IntPtr)pApi };
+                    prms[1] = new MpvNative.MpvRenderParam { Type = MpvNative.MpvRenderParamOpenglInitParams, Data = (IntPtr)(&initParams) };
+                    prms[2] = new MpvNative.MpvRenderParam { Type = MpvNative.MpvRenderParamInvalid, Data = IntPtr.Zero };
+
+                    var err = MpvNative.RenderContextCreate(out _renderCtx, _ctx, prms);
+                    if (err < 0 || _renderCtx == IntPtr.Zero)
+                    {
+                        _renderCtx = IntPtr.Zero;
+                        return false;
+                    }
+                }
+
+                MpvNative.RenderContextSetUpdateCallback(
+                    _renderCtx,
+                    Marshal.GetFunctionPointerForDelegate(_updateDelegate),
+                    IntPtr.Zero);
+                return true;
+            }
+            catch
+            {
+                _renderCtx = IntPtr.Zero;
+                return false;
+            }
+        }
+    }
+
+    public void RenderToFbo(int fbo, int width, int height)
+    {
+        var rctx = _renderCtx;
+        if (rctx == IntPtr.Zero || width <= 0 || height <= 0) return;
+        try
+        {
+            MpvNative.RenderContextUpdate(rctx);
+            var fboParam = new MpvNative.MpvOpenGlFbo { Fbo = fbo, W = width, H = height, InternalFormat = 0 };
+            int flipY = 1;
+            var prms = stackalloc MpvNative.MpvRenderParam[3];
+            prms[0] = new MpvNative.MpvRenderParam { Type = MpvNative.MpvRenderParamOpenglFbo, Data = (IntPtr)(&fboParam) };
+            prms[1] = new MpvNative.MpvRenderParam { Type = MpvNative.MpvRenderParamFlipY, Data = (IntPtr)(&flipY) };
+            prms[2] = new MpvNative.MpvRenderParam { Type = MpvNative.MpvRenderParamInvalid, Data = IntPtr.Zero };
+            MpvNative.RenderContextRender(rctx, prms);
+        }
+        catch { /* ignore transient teardown */ }
+    }
+
+    public void DestroyRenderContext()
+    {
+        lock (_lock)
+        {
+            if (_renderCtx != IntPtr.Zero)
+            {
+                try { MpvNative.RenderContextSetUpdateCallback(_renderCtx, IntPtr.Zero, IntPtr.Zero); } catch { }
+                try { MpvNative.RenderContextFree(_renderCtx); } catch { }
+                _renderCtx = IntPtr.Zero;
+            }
+            _procDelegate = null;
+            _updateDelegate = null;
         }
     }
 
@@ -255,9 +448,6 @@ public sealed class MpvEngine : IDisposable
         }
     }
 
-    /// <summary>
-    /// Transparent linear PCM gain via FFmpeg volume + alimiter (no tin-can compressor distortion).
-    /// </summary>
     public void SetAudioBoostDb(float boostDb)
     {
         lock (_lock)
@@ -275,6 +465,18 @@ public sealed class MpvEngine : IDisposable
         }
     }
 
+    public void SetPictureValues(int brightness, int contrast, int saturation, int gamma)
+    {
+        lock (_lock)
+        {
+            if (_ctx == IntPtr.Zero) return;
+            MpvNative.SetProperty(_ctx, "brightness", Math.Clamp(brightness, -50, 50).ToString(CultureInfo.InvariantCulture));
+            MpvNative.SetProperty(_ctx, "contrast", Math.Clamp(contrast, -50, 50).ToString(CultureInfo.InvariantCulture));
+            MpvNative.SetProperty(_ctx, "saturation", Math.Clamp(saturation, -50, 50).ToString(CultureInfo.InvariantCulture));
+            MpvNative.SetProperty(_ctx, "gamma", Math.Clamp(gamma, -50, 50).ToString(CultureInfo.InvariantCulture));
+        }
+    }
+
     public void SetAspectMode(int mode)
     {
         lock (_lock)
@@ -282,21 +484,21 @@ public sealed class MpvEngine : IDisposable
             if (_ctx == IntPtr.Zero) return;
             switch (mode % 4)
             {
-                case 0: // Fit
+                case 0:
                     MpvNative.SetProperty(_ctx, "panscan", "0.0");
                     MpvNative.SetProperty(_ctx, "keepaspect", "yes");
                     MpvNative.SetProperty(_ctx, "video-aspect-override", "-1");
                     break;
-                case 1: // Zoom / Crop
+                case 1:
                     MpvNative.SetProperty(_ctx, "keepaspect", "yes");
                     MpvNative.SetProperty(_ctx, "panscan", "1.0");
                     MpvNative.SetProperty(_ctx, "video-aspect-override", "-1");
                     break;
-                case 2: // Stretch / Fill
+                case 2:
                     MpvNative.SetProperty(_ctx, "panscan", "0.0");
                     MpvNative.SetProperty(_ctx, "keepaspect", "no");
                     break;
-                default: // 16:9 forced
+                default:
                     MpvNative.SetProperty(_ctx, "panscan", "0.0");
                     MpvNative.SetProperty(_ctx, "keepaspect", "yes");
                     MpvNative.SetProperty(_ctx, "video-aspect-override", "1.7777");
@@ -411,6 +613,7 @@ public sealed class MpvEngine : IDisposable
 
     public void Dispose()
     {
+        DestroyRenderContext();
         lock (_lock)
         {
             if (_ctx != IntPtr.Zero)
@@ -419,6 +622,62 @@ public sealed class MpvEngine : IDisposable
                 _ctx = IntPtr.Zero;
             }
         }
+    }
+}
+
+/// <summary>
+/// Cross-platform OpenGL libmpv video surface (works on Linux X11, Wayland, SteamOS, and fallback OpenGL).
+/// Allows Avalonia controls to overlay directly above the video frame without separate transparent windows.
+/// </summary>
+public sealed class MpvOpenGlHost : OpenGlControlBase
+{
+    private MpvEngine? _engine;
+    private bool _hwDecoding = true;
+    private bool _renderCtxCreated;
+
+    public event Action<bool>? Ready;
+
+    public void BindEngine(MpvEngine engine, bool hardwareDecoding)
+    {
+        _engine = engine;
+        _hwDecoding = hardwareDecoding;
+    }
+
+    protected override void OnOpenGlInit(GlInterface gl)
+    {
+        base.OnOpenGlInit(gl);
+        if (_engine is null)
+        {
+            Ready?.Invoke(false);
+            return;
+        }
+
+        if (!_engine.InitializeOpenGl(_hwDecoding))
+        {
+            Ready?.Invoke(false);
+            return;
+        }
+
+        _renderCtxCreated = _engine.CreateRenderContext(
+            gl.GetProcAddress,
+            () => Dispatcher.UIThread.Post(RequestNextFrameRendering, DispatcherPriority.Render));
+        Ready?.Invoke(_renderCtxCreated);
+    }
+
+    protected override void OnOpenGlRender(GlInterface gl, int fb)
+    {
+        if (!_renderCtxCreated || _engine is null) return;
+        var scaling = VisualRoot?.RenderScaling ?? 1.0;
+        var w = Math.Max(1, (int)(Bounds.Width * scaling));
+        var h = Math.Max(1, (int)(Bounds.Height * scaling));
+        _engine.RenderToFbo(fb, w, h);
+    }
+
+    protected override void OnOpenGlDeinit(GlInterface gl)
+    {
+        _renderCtxCreated = false;
+        _engine?.DestroyRenderContext();
+        base.OnOpenGlDeinit(gl);
     }
 }
 
@@ -481,7 +740,7 @@ public sealed class MpvVideoHost : NativeControlHost
         switch (msg)
         {
             case wmNcHitTest:
-                return new IntPtr(-1); // HTTRANSPARENT: pass all pointer/wheel/drop input cleanly to Avalonia
+                return new IntPtr(-1);
 
             case wmEraseBkgnd:
                 if (GetClientRect(hwnd, out var rect))

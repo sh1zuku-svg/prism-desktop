@@ -50,8 +50,17 @@ public sealed class AppUpdater
             JsonNode? chosen = null;
             if (assets is not null)
             {
-                chosen = assets.FirstOrDefault(a => (a?.Str("name") ?? "").EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                      ?? assets.FirstOrDefault(a => (a?.Str("name") ?? "").EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+                if (OperatingSystem.IsWindows())
+                {
+                    chosen = assets.FirstOrDefault(a => (a?.Str("name") ?? "").EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                          ?? assets.FirstOrDefault(a => (a?.Str("name") ?? "").EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+                }
+                else
+                {
+                    chosen = assets.FirstOrDefault(a => (a?.Str("name") ?? "").EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase))
+                          ?? assets.FirstOrDefault(a => (a?.Str("name") ?? "").EndsWith(".deb", StringComparison.OrdinalIgnoreCase))
+                          ?? assets.FirstOrDefault(a => (a?.Str("name") ?? "").EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase));
+                }
             }
 
             var rel = new GitHubReleaseInfo(

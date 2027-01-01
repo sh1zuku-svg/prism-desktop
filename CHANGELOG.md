@@ -1,5 +1,39 @@
 # Changelog
 
+## v1.2.0 — First Linux Release (.deb / .AppImage / .tar.gz), OpenGL Player & Video Tuning
+
+### English
+- **Official Linux x64 Support (`.deb`, `.AppImage`, `.tar.gz`):**
+  - Multi-targeted `Prism.Desktop` across Windows (`net8.0-windows10.0.19041.0`) and Linux (`net8.0`), cleanly excluding Windows-only WebView2 plugins on Linux while keeping full TMDB/CUB catalog, Torrents, TorrServer auto-install (`chmod +x`), Downloads Manager, External Players (`mpv`, `vlc`, `celluloid`, `haruna`, `smplayer`), LAN Cast, and `.desktop`/`xdg-mime` `magnet:` support.
+  - Built a native **`mpv_render_context` OpenGL (`OpenGlControlBase`)** player host and unified in-grid HUD overlay (`PlayerHudContent`) so playback and controls work smoothly across **Wayland**, **X11**, and **SteamOS**, including true borderless fullscreen.
+  - Auto-updater on Linux now automatically recognizes `.AppImage`, `.deb`, and `.tar.gz` release assets.
+- **New Cross-Platform Player & UI Features (Windows + Linux):**
+  - **Video Picture Equalizer:** Adjust Brightness, Contrast, Saturation, and Gamma live in `libmpv` from the player HUD (with one-click reset).
+  - **Keyboard Shortcuts Cheat Sheet (`F1`):** Built-in overlay listing every player hotkey.
+  - **Customizable Intro Skip Duration:** Choose `+30с / +60с / +85с / +90с / +120с` in Settings.
+  - Updated `README.md` with real desktop screenshots and Linux install instructions.
+
+### Українська
+- **Перший офіційний реліз для Linux x64 (`.deb`, `.AppImage`, `.tar.gz`):**
+  - Додано мультитаргет-збірку для **Linux (`net8.0`)** та Windows: на Linux працюють каталог TMDB/CUB, пошук і менеджер торентів, автовстановлення `TorrServer`, завантаження, зовнішні плеєри (`mpv`, `vlc`, `celluloid`, `haruna`), прийом з телефону (LAN Cast) і прив'язка `magnet:` через `.desktop` / `xdg-mime` (WebView2-плагіни тимчасово залишено лише для Windows).
+  - Реалізовано апаратний **OpenGL-плеєр (`mpv_render_context` у `OpenGlControlBase`)** зі спільним HUD усередині вікна — стабільна робота на **Wayland**, **X11** та **SteamOS**.
+- **Нові функції для Windows і Linux:**
+  - **Налаштування зображення в плеєрі:** регулювання яскравості, контрасту, насиченості та гами в реальному часі + швидке скидання.
+  - **Шпаргалка гарячих клавіш (`F1`)** прямо у плеєрі.
+  - **Налаштування тривалості пропуску заставки** (`30–120 сек`) у налаштуваннях.
+  - Оновлено `README.md` зі скріншотами інтерфейсу та інструкцією встановлення на Linux.
+
+### Русский
+- **Первый официальный релиз для Linux x64 (`.deb`, `.AppImage`, `.tar.gz`):**
+  - Добавлена кроссплатформенная сборка под **Linux (`net8.0`)**: работают каталог TMDB/CUB, торренты, автоустановка и запуск локального `TorrServer`, менеджер загрузок, внешние плееры (`mpv`, `vlc`, `celluloid`, `haruna`, `smplayer`), приём видео с телефона (LAN Cast) и привязка `magnet:` / `.torrent` через `.desktop` и `xdg-mime` (JS-плагины WebView2 отключены на Linux).
+  - Реализован встроенный **OpenGL-рендерер `libmpv` (`mpv_render_context`)** внутри Avalonia с единым оверлеем `PlayerHudContent` — плеер и полноэкранный режим работают одинаково стабильно на **Wayland**, **X11** и **SteamOS**.
+  - Автообновление на Linux автоматически распознаёт `.AppImage`, `.deb` и `.tar.gz`.
+- **Новые функции для Windows и Linux:**
+  - **Настройка изображения в плеере:** ползунки яркости, контраста, насыщенности и гаммы в реальном времени (кнопка в верхней панели) + сброс.
+  - **Окно горячих клавиш (`F1` или кнопка `?`)** прямо в плеере.
+  - **Выбор времени пропуска заставки** (`30 / 60 / 85 / 90 / 120 сек`) в настройках.
+  - Обновлён `README.md` — добавлены реальные скриншоты интерфейса и инструкции по установке на Linux.
+
 ## v1.1.0 — Mini-Player PiP, Online Subtitles, LAN Cast & Windows Magnet Integration
 
 ### English

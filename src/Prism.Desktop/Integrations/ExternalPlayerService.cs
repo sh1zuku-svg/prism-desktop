@@ -1,5 +1,7 @@
 using System.Diagnostics;
+#if WINDOWS
 using Microsoft.Win32;
+#endif
 
 namespace Prism.Desktop.Integrations;
 
@@ -9,7 +11,7 @@ public static class ExternalPlayerService
 {
     private sealed record PlayerCandidate(string Id, string Name, string[] RelativePaths, string[] ExeNames);
 
-    private static readonly PlayerCandidate[] Candidates =
+    private static readonly PlayerCandidate[] WindowsCandidates =
     {
         new("potplayer", "PotPlayer",
             new[]
@@ -45,9 +47,31 @@ public static class ExternalPlayerService
             new[] { "KMPlayer64.exe", "KMPlayer.exe" })
     };
 
+    private static readonly (string Id, string Name, string[] Bins)[] LinuxCandidates =
+    {
+        ("mpv", "mpv", new[] { "mpv" }),
+        ("vlc", "VLC Media Player", new[] { "vlc" }),
+        ("celluloid", "Celluloid", new[] { "celluloid" }),
+        ("haruna", "Haruna", new[] { "haruna" }),
+        ("smplayer", "SMPlayer", new[] { "smplayer" }),
+        ("totem", "GNOME Videos", new[] { "totem" }),
+        ("kodi", "Kodi", new[] { "kodi" })
+    };
+
     public static IReadOnlyList<DetectedPlayer> DetectInstalledPlayers()
     {
         var found = new List<DetectedPlayer>();
+        if (OperatingSystem.IsLinux())
+        {
+            foreach (var (id, name, bins) in LinuxCandidates)
+            {
+                var p = FindInPath(bins) ?? FindInLinuxBins(bins);
+                if (!string.IsNullOrWhiteSpace(p) && File.Exists(p))
+                    found.Add(new DetectedPlayer(id, name, p));
+            }
+            return found;
+        }
+
         if (!OperatingSystem.IsWindows()) return found;
 
         var roots = new[]
@@ -58,7 +82,7 @@ public static class ExternalPlayerService
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs")
         }.Where(r => !string.IsNullOrWhiteSpace(r)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
-        foreach (var cand in Candidates)
+        foreach (var cand in WindowsCandidates)
         {
             string? matchedPath = null;
 
@@ -98,19 +122,37 @@ public static class ExternalPlayerService
             {
                 var exeName = Path.GetFileName(resolved).ToLowerInvariant();
                 var safeTitle = title.Replace("\"", "'").Trim();
-                var args = exeName switch
-                {
-                    var n when n.Contains("vlc") => $"\"{streamUrl}\" --meta-title=\"{safeTitle}\"",
-                    var n when n.Contains("mpv") => $"\"{streamUrl}\" --force-media-title=\"{safeTitle}\"",
-                    _ => $"\"{streamUrl}\""
-                };
 
-                Process.Start(new ProcessStartInfo(resolved, args) { UseShellExecute = true });
+                if (OperatingSystem.IsWindows())
+                {
+                    var args = exeName switch
+                    {
+                        var n when n.Contains("vlc") => $"\"{streamUrl}\" --meta-title=\"{safeTitle}\"",
+                        var n when n.Contains("mpv") => $"\"{streamUrl}\" --force-media-title=\"{safeTitle}\"",
+                        _ => $"\"{streamUrl}\""
+                    };
+                    Process.Start(new ProcessStartInfo(resolved, args) { UseShellExecute = true });
+                    return true;
+                }
+
+                var psi = new ProcessStartInfo(resolved) { UseShellExecute = false };
+                psi.ArgumentList.Add(streamUrl);
+                if (exeName.Contains("vlc") && !string.IsNullOrWhiteSpace(safeTitle))
+                    psi.ArgumentList.Add($"--meta-title={safeTitle}");
+                else if (exeName.Contains("mpv") && !string.IsNullOrWhiteSpace(safeTitle))
+                    psi.ArgumentList.Add($"--force-media-title={safeTitle}");
+                Process.Start(psi);
                 return true;
             }
 
-            // Fallback: OS default handler
-            Process.Start(new ProcessStartInfo(streamUrl) { UseShellExecute = true });
+            if (OperatingSystem.IsWindows())
+            {
+                Process.Start(new ProcessStartInfo(streamUrl) { UseShellExecute = true });
+            }
+            else
+            {
+                Process.Start(new ProcessStartInfo("xdg-open", streamUrl) { UseShellExecute = false });
+            }
             return true;
         }
         catch
@@ -119,8 +161,22 @@ public static class ExternalPlayerService
         }
     }
 
+    private static string? FindInLinuxBins(string[] bins)
+    {
+        foreach (var dir in new[] { "/usr/bin", "/usr/local/bin", "/snap/bin" })
+        {
+            foreach (var b in bins)
+            {
+                var full = Path.Combine(dir, b);
+                if (File.Exists(full)) return full;
+            }
+        }
+        return null;
+    }
+
     private static string? FindInAppPathsRegistry(string[] exeNames)
     {
+#if WINDOWS
         if (!OperatingSystem.IsWindows()) return null;
         foreach (var exe in exeNames)
         {
@@ -139,6 +195,7 @@ public static class ExternalPlayerService
                 catch { /* ignore registry permission errors */ }
             }
         }
+#endif
         return null;
     }
 

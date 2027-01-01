@@ -2,7 +2,9 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+#if WINDOWS
 using Microsoft.Web.WebView2.Core;
+#endif
 using Prism.Core.Data;
 using Prism.Core.Models;
 using Prism.Core.Services;
@@ -11,17 +13,21 @@ namespace Prism.Desktop.Integrations;
 
 public sealed class PluginBridgeDesktop : IDisposable
 {
+    public static bool IsSupported => OperatingSystem.IsWindows();
+
     private readonly HttpClient _http;
     private readonly string _storagePath;
     private readonly Dictionary<string, string> _pluginStorage;
     private readonly object _storageLock = new();
 
+#if WINDOWS
     private CoreWebView2Environment? _env;
     private CoreWebView2Controller? _controller;
     private CoreWebView2? _webView;
     private bool _shimReady;
-    private List<string> _loadedUrls = new();
     private MediaItem? _lastCard;
+#endif
+    private List<string> _loadedUrls = new();
 
     public IReadOnlyDictionary<string, IReadOnlyList<PluginActionItem>> CardActionsByKey { get; private set; }
         = new Dictionary<string, IReadOnlyList<PluginActionItem>>();
@@ -49,6 +55,16 @@ public sealed class PluginBridgeDesktop : IDisposable
 
     public async Task SyncPluginsAsync(IntPtr parentHwnd, IReadOnlyList<string> enabledUrls)
     {
+#if !WINDOWS
+        _loadedUrls.Clear();
+        CardActionsByKey = new Dictionary<string, IReadOnlyList<PluginActionItem>>();
+        PluginSettings = Array.Empty<PluginSettingComponent>();
+        PluginHomeRows = Array.Empty<ContentRow>();
+        ActiveModal = null;
+        AppendLog("JS-плагины (WebView2) отключены в Linux-версии.");
+        await Task.CompletedTask;
+        return;
+#else
         var distinct = enabledUrls.Where(u => !string.IsNullOrWhiteSpace(u)).Distinct().ToList();
         if (distinct.SequenceEqual(_loadedUrls) && _webView is not null) return;
         _loadedUrls = distinct;
@@ -80,8 +96,10 @@ public sealed class PluginBridgeDesktop : IDisposable
         if (!OperatingSystem.IsWindows() || parentHwnd == IntPtr.Zero) return;
 
         await EnsureWebViewAsync(parentHwnd, scripts);
+#endif
     }
 
+#if WINDOWS
     private async Task EnsureWebViewAsync(IntPtr parentHwnd, List<(string Url, string Code)> scripts)
     {
         try
@@ -592,4 +610,45 @@ public sealed class PluginBridgeDesktop : IDisposable
         _controller = null;
         _webView = null;
     }
+#else
+    public void DispatchCardOpened(MediaItem item) { }
+    public void TriggerAction(string actionId) { }
+    public void SelectModalItem(string modalId, int index) { ActiveModal = null; StateChanged?.Invoke(); }
+    public void DismissModal(string modalId) { ActiveModal = null; StateChanged?.Invoke(); }
+    public void UpdateSettingValue(string paramName, string newValue) => SetStorageValue(paramName, newValue);
+
+    private void SetStorageValue(string key, string val)
+    {
+        lock (_storageLock)
+        {
+            _pluginStorage[key] = val;
+            try { File.WriteAllText(_storagePath, JsonSerializer.Serialize(_pluginStorage, JsonHelpers.JsonOptions)); }
+            catch { /* ignore */ }
+        }
+    }
+
+    private Dictionary<string, string> LoadStorage()
+    {
+        try
+        {
+            if (File.Exists(_storagePath))
+                return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(_storagePath)) ?? new();
+        }
+        catch { /* ignore */ }
+        return new Dictionary<string, string>();
+    }
+
+    private void AppendLog(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line)) return;
+        Logs.Insert(0, $"[{DateTime.Now:HH:mm:ss}] {line}");
+        if (Logs.Count > 150) Logs.RemoveAt(Logs.Count - 1);
+    }
+
+    public void Dispose()
+    {
+        _ = PlayRequested;
+        _ = NotificationRequested;
+    }
+#endif
 }

@@ -26,10 +26,12 @@ public sealed class PlayerView : UserControl, IDisposable
 
     private readonly MpvEngine _mpv = new();
     private readonly MpvVideoHost _videoHost = new();
+    private readonly MpvOpenGlHost _glHost = new();
     private readonly DispatcherTimer _tickTimer;
     private readonly DispatcherTimer _countdownTimer;
 
-    private PlayerHudWindow? _hud;
+    private PlayerHudWindow? _hudWindow;
+    private PlayerHudContent? _hud;
     private Window? _ownerWindow;
 
     private PlaybackQueueContext _queue;
@@ -83,7 +85,6 @@ public sealed class PlayerView : UserControl, IDisposable
         Focusable = true;
         KeyDown += OnPlayerKeyDown;
 
-        // Missing libmpv-2.dll helper banner (with instant External Player launch)
         var openExtFallbackBtn = new Button { Content = "Открыть во внешнем плеере", Classes = { "accent" } };
         openExtFallbackBtn.Click += (_, _) => LaunchExternal(null);
         var openBinBtn = new Button { Content = "Открыть папку модуля" };
@@ -102,13 +103,21 @@ public sealed class PlayerView : UserControl, IDisposable
         _missingMpvBanner.Child = new StackPanel
         {
             Spacing = 12,
-            MaxWidth = 500,
+            MaxWidth = 520,
             Children =
             {
-                new TextBlock { Text = "Не найден встроенный модуль libmpv-2.dll", FontSize = 18, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White },
                 new TextBlock
                 {
-                    Text = $"Поместите libmpv-2.dll рядом с PrismDesktop.exe или в {MpvLibraryLocator.LocalBinDir}, либо выберите внешний плеер.",
+                    Text = OperatingSystem.IsWindows() ? "Не найден встроенный модуль libmpv-2.dll" : "Не найдена библиотека libmpv.so.2",
+                    FontSize = 18,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = Brushes.White
+                },
+                new TextBlock
+                {
+                    Text = OperatingSystem.IsWindows()
+                        ? $"Поместите libmpv-2.dll рядом с PrismDesktop.exe или в {MpvLibraryLocator.LocalBinDir}, либо выберите внешний плеер."
+                        : "Установите системный пакет libmpv (например: sudo apt install libmpv2 или pacman -S mpv) либо выберите внешний плеер.",
                     TextWrapping = TextWrapping.Wrap,
                     Foreground = Brushes.LightGray
                 },
@@ -116,28 +125,55 @@ public sealed class PlayerView : UserControl, IDisposable
             }
         };
 
-        Content = new Grid
+        if (OperatingSystem.IsWindows())
         {
-            Background = Brushes.Black,
-            Children = { _videoHost, _missingMpvBanner }
-        };
-
-        _videoHost.HandleCreated += hwnd =>
-        {
-            var hw = _container.SettingsRepo.CurrentSettings.HardwareDecoding;
-            Dispatcher.UIThread.Post(() =>
+            Content = new Grid
             {
-                if (_disposed) return;
-                if (_mpv.Initialize(hwnd, hw))
+                Background = Brushes.Black,
+                Children = { _videoHost, _missingMpvBanner }
+            };
+
+            _videoHost.HandleCreated += hwnd =>
+            {
+                var hw = _container.SettingsRepo.CurrentSettings.HardwareDecoding;
+                Dispatcher.UIThread.Post(() =>
                 {
-                    LoadCurrentEpisode();
-                }
-                else
+                    if (_disposed) return;
+                    if (_mpv.Initialize(hwnd, hw))
+                        LoadCurrentEpisode();
+                    else
+                        _missingMpvBanner.IsVisible = true;
+                });
+            };
+        }
+        else
+        {
+            var s = _container.SettingsRepo.CurrentSettings;
+            var step = Math.Max(5, s.RewindSeconds);
+            var skipSec = Math.Max(15, s.IntroSkipSeconds);
+            _hud = new PlayerHudContent(step, skipSec);
+            _hud.CursorChanged += c => Cursor = c;
+            WireHud(_hud);
+
+            _glHost.BindEngine(_mpv, s.HardwareDecoding);
+            _glHost.Ready += ok =>
+            {
+                Dispatcher.UIThread.Post(() =>
                 {
-                    _missingMpvBanner.IsVisible = true;
-                }
-            });
-        };
+                    if (_disposed) return;
+                    if (ok)
+                        LoadCurrentEpisode();
+                    else
+                        _missingMpvBanner.IsVisible = true;
+                });
+            };
+
+            Content = new Grid
+            {
+                Background = Brushes.Black,
+                Children = { _glHost, _hud, _missingMpvBanner }
+            };
+        }
 
         AttachedToVisualTree += OnAttached;
         DetachedFromVisualTree += (_, _) => DestroyHudOverlay();
@@ -177,16 +213,9 @@ public sealed class PlayerView : UserControl, IDisposable
         _smtc.PreviousRequested += _smtcPrevHandler;
     }
 
-    private void OnAttached(object? sender, VisualTreeAttachmentEventArgs e)
+    private void WireHud(PlayerHudContent hud)
     {
-        Focus();
-        if (_disposed || _hud is not null) return;
-        _ownerWindow = TopLevel.GetTopLevel(this) as Window;
-        if (_ownerWindow is null) return;
-
-        var step = Math.Max(5, _container.SettingsRepo.CurrentSettings.RewindSeconds);
-        _hud = new PlayerHudWindow(step);
-        _hud.AttachProviders(
+        hud.AttachProviders(
             () => _mpv.GetTracks(),
             () => (_queue, _speed, _boostDb, _aspectMode),
             () =>
@@ -196,67 +225,68 @@ public sealed class PlayerView : UserControl, IDisposable
             },
             sub => _container.OnlineSubtitles.DownloadToTempAsync(sub));
 
-        _hud.ClosePlayerRequested += () => _onClose();
-        _hud.PlayPauseRequested += () => _mpv.TogglePause();
-        _hud.SeekRelativeRequested += delta => SeekWithCooldown(delta, relative: true);
-        _hud.SeekAbsoluteRequested += sec => SeekWithCooldown(sec, relative: false);
-        _hud.VolumeChangedRequested += vol =>
+        hud.ClosePlayerRequested += () => _onClose();
+        hud.PlayPauseRequested += () => _mpv.TogglePause();
+        hud.SeekRelativeRequested += delta => SeekWithCooldown(delta, relative: true);
+        hud.SeekAbsoluteRequested += sec => SeekWithCooldown(sec, relative: false);
+        hud.VolumeChangedRequested += vol =>
         {
             _volume = Math.Clamp(vol, 0, 100);
             _mpv.SetVolume(_volume);
         };
-        _hud.MuteToggleRequested += ToggleMute;
-        _hud.FullscreenToggleRequested += ToggleFullscreen;
-        _hud.PipToggleRequested += TogglePip;
-        _hud.ScreenshotRequested += CaptureScreenshot;
-        _hud.SwitchEpisodeRequested += rel => SwitchToEpisode(_queue.CurrentIndex + rel);
-        _hud.SetAudioTrackRequested += id =>
+        hud.MuteToggleRequested += ToggleMute;
+        hud.FullscreenToggleRequested += ToggleFullscreen;
+        hud.PipToggleRequested += TogglePip;
+        hud.ScreenshotRequested += CaptureScreenshot;
+        hud.SwitchEpisodeRequested += rel => SwitchToEpisode(_queue.CurrentIndex + rel);
+        hud.SetAudioTrackRequested += id =>
         {
             _mpv.SetAudioTrack(id);
             _hud?.ShowFeedback($"Аудиодорожка #{id}");
         };
-        _hud.SetSubtitleTrackRequested += id =>
+        hud.SetSubtitleTrackRequested += id =>
         {
             _mpv.SetSubtitleTrack(id);
             _hud?.ShowFeedback(id <= 0 ? "Субтитры выкл" : $"Субтитры #{id}");
         };
-        _hud.AddSubtitleFileRequested += path =>
+        hud.AddSubtitleFileRequested += path =>
         {
             _mpv.AddExternalSubtitle(path);
             _hud?.ShowFeedback($"Загружены субтитры: {Path.GetFileName(path)}");
         };
-        _hud.SetSpeedRequested += spd =>
+        hud.SetSpeedRequested += spd =>
         {
             _speed = spd;
             _mpv.SetSpeed(spd);
             _hud?.UpdateEffectLabels(_speed, _boostDb, _aspectMode);
             _hud?.ShowFeedback($"Скорость {spd:0.##}x");
         };
-        _hud.SetBoostRequested += db =>
+        hud.SetBoostRequested += db =>
         {
             _boostDb = db;
             _mpv.SetAudioBoostDb(db);
             _hud?.UpdateEffectLabels(_speed, _boostDb, _aspectMode);
             _hud?.ShowFeedback(db <= 0.1f ? "Усиление выкл" : $"Усиление +{db:0} dB");
         };
-        _hud.AdjustAudioDelayRequested += delta =>
+        hud.AdjustAudioDelayRequested += delta =>
         {
             _audioDelaySec = Math.Abs(delta) < 0.001 ? 0 : Math.Round(_audioDelaySec + delta, 2);
             _mpv.SetAudioDelay(_audioDelaySec);
             _hud?.ShowFeedback($"Задержка аудио: {_audioDelaySec:+0.0;-0.0;0}с");
         };
-        _hud.AdjustSubtitleDelayRequested += delta =>
+        hud.AdjustSubtitleDelayRequested += delta =>
         {
             _subDelaySec = Math.Abs(delta) < 0.001 ? 0 : Math.Round(_subDelaySec + delta, 2);
             _mpv.SetSubtitleDelay(_subDelaySec);
             _hud?.ShowFeedback($"Задержка субтитров: {_subDelaySec:+0.0;-0.0;0}с");
         };
-        _hud.SetSubtitleScaleRequested += scale =>
+        hud.SetSubtitleScaleRequested += scale =>
         {
             _mpv.SetSubtitleScale(scale);
             _hud?.ShowFeedback($"Размер субтитров: {(int)(scale * 100)}%");
         };
-        _hud.CycleAspectRequested += () =>
+        hud.SetPictureValuesRequested += (b, c, sat, g) => _mpv.SetPictureValues(b, c, sat, g);
+        hud.CycleAspectRequested += () =>
         {
             _aspectMode = (_aspectMode + 1) % 4;
             _mpv.SetAspectMode(_aspectMode);
@@ -264,7 +294,7 @@ public sealed class PlayerView : UserControl, IDisposable
             var label = _aspectMode switch { 1 => "Обрезать", 2 => "Растянуть", 3 => "16:9", _ => "Вписать" };
             _hud?.ShowFeedback($"Масштаб: {label}");
         };
-        _hud.DownloadRequested += async () =>
+        hud.DownloadRequested += async () =>
         {
             var cur = CurrentItem();
             await _container.DownloadManager.EnqueueAsync(new DownloadRequest(
@@ -280,21 +310,44 @@ public sealed class PlayerView : UserControl, IDisposable
                 TorrFileId: cur.FileIndex));
             _hud?.ShowFeedback($"Добавлено в загрузки: {cur.Title}");
         };
-        _hud.OpenExternalRequested += exe => LaunchExternal(exe);
-        _hud.ForwardKeyDown += ke => OnPlayerKeyDown(this, ke);
+        hud.OpenExternalRequested += exe => LaunchExternal(exe);
+        hud.ForwardKeyDown += ke => OnPlayerKeyDown(this, ke);
 
         var cur = CurrentItem();
         var epLabel = cur.Season > 0 && cur.Episode > 0 ? $"S{cur.Season:00}E{cur.Episode:00}" : "";
-        _hud.UpdateMetadata(cur.Title, epLabel, _queue.Items is { Count: > 1 }, _queue.Items is not null && _queue.CurrentIndex + 1 < _queue.Items.Count);
-        _hud.UpdateEffectLabels(_speed, _boostDb, _aspectMode);
-        _hud.SetVolumeVisual(_volume, _isMuted);
+        hud.UpdateMetadata(cur.Title, epLabel, _queue.Items is { Count: > 1 }, _queue.Items is not null && _queue.CurrentIndex + 1 < _queue.Items.Count);
+        hud.UpdateEffectLabels(_speed, _boostDb, _aspectMode);
+        hud.SetVolumeVisual(_volume, _isMuted);
+    }
+
+    private void OnAttached(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        Focus();
+        if (_disposed) return;
+
+        if (!OperatingSystem.IsWindows())
+        {
+            _hud?.Focus();
+            return;
+        }
+
+        if (_hudWindow is not null) return;
+        _ownerWindow = TopLevel.GetTopLevel(this) as Window;
+        if (_ownerWindow is null) return;
+
+        var s = _container.SettingsRepo.CurrentSettings;
+        var step = Math.Max(5, s.RewindSeconds);
+        var skipSec = Math.Max(15, s.IntroSkipSeconds);
+        _hudWindow = new PlayerHudWindow(step, skipSec);
+        _hud = _hudWindow.Hud;
+        WireHud(_hud);
 
         _ownerWindow.PositionChanged += OnOwnerBoundsChanged;
         _ownerWindow.PropertyChanged += OnOwnerPropertyChanged;
         LayoutUpdated += OnStageLayoutUpdated;
 
         SyncHudBounds();
-        _hud.Show(_ownerWindow);
+        _hudWindow.Show(_ownerWindow);
         Dispatcher.UIThread.Post(SyncHudBounds, DispatcherPriority.Render);
     }
 
@@ -310,20 +363,20 @@ public sealed class PlayerView : UserControl, IDisposable
 
     private void SyncHudBounds()
     {
-        if (_disposed || _hud is null || _ownerWindow is null) return;
+        if (_disposed || _hudWindow is null || _ownerWindow is null) return;
         if (!_ownerWindow.IsVisible || _ownerWindow.WindowState == WindowState.Minimized || Bounds.Width < 20 || Bounds.Height < 20)
         {
-            if (_hud.IsVisible) _hud.Hide();
+            if (_hudWindow.IsVisible) _hudWindow.Hide();
             return;
         }
 
         try
         {
             var topLeft = this.PointToScreen(new Point(0, 0));
-            if (!_hud.IsVisible) _hud.Show(_ownerWindow);
-            if (_hud.Position != topLeft) _hud.Position = topLeft;
-            if (Math.Abs(_hud.Width - Bounds.Width) > 0.5) _hud.Width = Bounds.Width;
-            if (Math.Abs(_hud.Height - Bounds.Height) > 0.5) _hud.Height = Bounds.Height;
+            if (!_hudWindow.IsVisible) _hudWindow.Show(_ownerWindow);
+            if (_hudWindow.Position != topLeft) _hudWindow.Position = topLeft;
+            if (Math.Abs(_hudWindow.Width - Bounds.Width) > 0.5) _hudWindow.Width = Bounds.Width;
+            if (Math.Abs(_hudWindow.Height - Bounds.Height) > 0.5) _hudWindow.Height = Bounds.Height;
         }
         catch { /* ignore during teardown */ }
     }
@@ -337,11 +390,12 @@ public sealed class PlayerView : UserControl, IDisposable
             _ownerWindow.PropertyChanged -= OnOwnerPropertyChanged;
             _ownerWindow = null;
         }
-        if (_hud is not null)
+        if (_hudWindow is not null)
         {
-            try { _hud.Close(); } catch { }
-            _hud = null;
+            try { _hudWindow.Close(); } catch { }
+            _hudWindow = null;
         }
+        _hud = null;
     }
 
     private void SeekWithCooldown(double seconds, bool relative)
@@ -634,9 +688,11 @@ public sealed class SettingsView : UserControl
                 new TextBlock { Text = "Настройки", FontSize = 26, FontWeight = FontWeight.Bold },
                 new TextBlock
                 {
-                    Text = WindowsThemeManager.IsWindows11
-                        ? "Обнаружена Windows 11 (поддерживается Mica и скруглённые углы)"
-                        : "Обнаружена Windows 10 (используется Acrylic Fluent)",
+                    Text = OperatingSystem.IsLinux()
+                        ? "Linux Desktop (Fluent UI / Prism Cinema + OpenGL libmpv)"
+                        : (WindowsThemeManager.IsWindows11
+                            ? "Обнаружена Windows 11 (поддерживается Mica и скруглённые углы)"
+                            : "Обнаружена Windows 10 (используется Acrylic Fluent)"),
                     FontSize = 12,
                     Opacity = 0.72
                 }
@@ -646,7 +702,7 @@ public sealed class SettingsView : UserControl
         // ---- 1. Appearance & Catalog ----
         var styleOpts = new[]
         {
-            new LabeledOption<DesktopVisualStyle>(DesktopVisualStyle.AutoOs, "Авто (под стиль Windows)"),
+            new LabeledOption<DesktopVisualStyle>(DesktopVisualStyle.AutoOs, OperatingSystem.IsLinux() ? "Авто (под систему)" : "Авто (под стиль Windows)"),
             new LabeledOption<DesktopVisualStyle>(DesktopVisualStyle.Windows11, "Windows 11 (Mica)"),
             new LabeledOption<DesktopVisualStyle>(DesktopVisualStyle.Windows10, "Windows 10 (Acrylic)"),
             new LabeledOption<DesktopVisualStyle>(DesktopVisualStyle.PrismCinema, "Prism Cinema (Тёмная)")
@@ -663,7 +719,7 @@ public sealed class SettingsView : UserControl
 
         var themeOpts = new[]
         {
-            new LabeledOption<ThemeMode>(ThemeMode.System, "Как в Windows"),
+            new LabeledOption<ThemeMode>(ThemeMode.System, "Системная"),
             new LabeledOption<ThemeMode>(ThemeMode.Dark, "Тёмная"),
             new LabeledOption<ThemeMode>(ThemeMode.Light, "Светлая")
         };
@@ -679,14 +735,14 @@ public sealed class SettingsView : UserControl
 
         var accentOpts = new[]
         {
-            new LabeledOption<AccentPalette>(AccentPalette.SystemWindows, "Системный цвет Windows"),
+            new LabeledOption<AccentPalette>(AccentPalette.SystemWindows, OperatingSystem.IsLinux() ? "Системный / Золотой" : "Системный цвет Windows"),
             new LabeledOption<AccentPalette>(AccentPalette.PrismGold, "Золотой Prism"),
             new LabeledOption<AccentPalette>(AccentPalette.CinemaCrimson, "Кино-красный"),
             new LabeledOption<AccentPalette>(AccentPalette.OceanBlue, "Океанский синий"),
             new LabeledOption<AccentPalette>(AccentPalette.Emerald, "Изумрудный"),
             new LabeledOption<AccentPalette>(AccentPalette.Violet, "Фиолетовый")
         };
-        var accentBox = MakeCombo(accentOpts, x => x.Value == s.AccentPalette, 220);
+        var accentBox = MakeCombo(accentOpts, x => x.Value == s.AccentPalette, 250);
         accentBox.SelectionChanged += (_, _) =>
         {
             if (accentBox.SelectedItem is LabeledOption<AccentPalette> a)
@@ -805,11 +861,11 @@ public sealed class SettingsView : UserControl
             Spacing = 2,
             Children =
             {
-                UiFactory.SettingRow("Встроенный TorrServer.exe", "Автоматически запускать локальный сервер для стриминга торрентов", embeddedSw),
+                UiFactory.SettingRow("Встроенный TorrServer", "Автоматически запускать локальный сервер для стриминга торрентов", embeddedSw),
                 UiFactory.Divider(),
                 UiFactory.SettingRow("Автозапуск при старте Prism", "Поднимать локальный сервер сразу при открытии приложения", autoTorrSw),
                 UiFactory.Divider(),
-                UiFactory.SettingRow("Управление процессом", "Скачивание актуального TorrServer-windows-amd64.exe с GitHub", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { torrStatusTxt, installTorrBtn } }),
+                UiFactory.SettingRow("Управление процессом", $"Скачивание актуального {(OperatingSystem.IsWindows() ? "TorrServer-windows-amd64.exe" : "TorrServer-linux-amd64")} с GitHub", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { torrStatusTxt, installTorrBtn } }),
                 UiFactory.Divider(),
                 UiFactory.SettingRow("Порт встроенного сервера", "По умолчанию 8090", portBox),
                 UiFactory.Divider(),
@@ -901,6 +957,8 @@ public sealed class SettingsView : UserControl
         var useExtSw = new ToggleSwitch { IsChecked = s.UseExternalPlayer, OnContent = "Вкл", OffContent = "Выкл" };
         var rewindOpts = new[] { 5, 10, 15, 30 }.Select(v => new LabeledOption<int>(v, $"{v} секунд")).ToList();
         var rewindBox = MakeCombo(rewindOpts, x => x.Value == s.RewindSeconds, 150);
+        var skipIntroOpts = new[] { 30, 60, 85, 90, 120 }.Select(v => new LabeledOption<int>(v, $"{v} секунд")).ToList();
+        var skipIntroBox = MakeCombo(skipIntroOpts, x => x.Value == s.IntroSkipSeconds, 150);
         var resumeOpts = new[]
         {
             new LabeledOption<ResumeMode>(ResumeMode.Continue, "Продолжать автоматически"),
@@ -910,17 +968,22 @@ public sealed class SettingsView : UserControl
         var resumeBox = MakeCombo(resumeOpts, x => x.Value == s.ResumeMode, 220);
 
         var detectedPlayers = ExternalPlayerService.DetectInstalledPlayers();
-        var extOpts = new List<LabeledOption<string>> { new("", "Автопоиск / По умолчанию в Windows") };
+        var extOpts = new List<LabeledOption<string>> { new("", OperatingSystem.IsWindows() ? "Автопоиск / По умолчанию в Windows" : "Автопоиск / По умолчанию (xdg-open)") };
         extOpts.AddRange(detectedPlayers.Select(p => new LabeledOption<string>(p.ExePath, $"Найден: {p.Name}")));
         var detectedBox = MakeCombo(extOpts, x => string.Equals(x.Value, s.ExternalPlayerPath, StringComparison.OrdinalIgnoreCase), 280);
 
-        var extPlayerBox = new TextBox { Watermark = "C:\\Program Files\\DAUM\\PotPlayer\\PotPlayerMini64.exe", Text = s.ExternalPlayerPath, Width = 280 };
+        var extPlayerBox = new TextBox
+        {
+            Watermark = OperatingSystem.IsWindows() ? @"C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe" : "/usr/bin/mpv",
+            Text = s.ExternalPlayerPath,
+            Width = 280
+        };
         var browsePlayerBtn = new Button { Content = "Обзор..." };
         browsePlayerBtn.Click += async (_, _) =>
         {
             var top = TopLevel.GetTopLevel(this);
             if (top is null) return;
-            var picked = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false, Title = "Выберите .exe внешнего плеера" });
+            var picked = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false, Title = "Выберите внешний видеоплеер" });
             if (picked.Count > 0) extPlayerBox.Text = picked[0].Path.LocalPath;
         };
         detectedBox.SelectionChanged += (_, _) =>
@@ -933,40 +996,43 @@ public sealed class SettingsView : UserControl
         };
 
         var rpcSw = new ToggleSwitch { IsChecked = s.DiscordRichPresenceEnabled, OnContent = "Вкл", OffContent = "Выкл" };
-        var smtcSw = new ToggleSwitch { IsChecked = s.WindowsSmtcEnabled, OnContent = "Вкл", OffContent = "Выкл" };
+        var smtcSw = new ToggleSwitch { IsChecked = s.WindowsSmtcEnabled, OnContent = "Вкл", OffContent = "Выкл", IsEnabled = OperatingSystem.IsWindows() };
         var traySw = new ToggleSwitch { IsChecked = s.MinimizeToTrayOnClose, OnContent = "Вкл", OffContent = "Выкл" };
 
         hwSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { HardwareDecoding = hwSw.IsChecked == true });
         autoNextSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { AutoPlayNextEpisode = autoNextSw.IsChecked == true });
         useExtSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { UseExternalPlayer = useExtSw.IsChecked == true });
         rewindBox.SelectionChanged += (_, _) => { if (rewindBox.SelectedItem is LabeledOption<int> r) _container.SettingsRepo.UpdateSettings(x => x with { RewindSeconds = r.Value }); };
+        skipIntroBox.SelectionChanged += (_, _) => { if (skipIntroBox.SelectedItem is LabeledOption<int> si) _container.SettingsRepo.UpdateSettings(x => x with { IntroSkipSeconds = si.Value }); };
         resumeBox.SelectionChanged += (_, _) => { if (resumeBox.SelectedItem is LabeledOption<ResumeMode> rm) _container.SettingsRepo.UpdateSettings(x => x with { ResumeMode = rm.Value }); };
         extPlayerBox.TextChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { ExternalPlayerPath = extPlayerBox.Text ?? "" });
         rpcSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { DiscordRichPresenceEnabled = rpcSw.IsChecked == true });
         smtcSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { WindowsSmtcEnabled = smtcSw.IsChecked == true });
         traySw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { MinimizeToTrayOnClose = traySw.IsChecked == true });
 
-        root.Children.Add(SectionHeader("🎬", "Плеер и интеграция с Windows"));
+        root.Children.Add(SectionHeader("🎬", OperatingSystem.IsWindows() ? "Плеер и интеграция с Windows" : "Плеер и интеграция с системой"));
         root.Children.Add(UiFactory.SurfaceCard(new StackPanel
         {
             Spacing = 2,
             Children =
             {
-                UiFactory.SettingRow("Аппаратное декодирование", "D3D11 / DXVA2 GPU-ускорение для плавного 4K HDR", hwSw),
+                UiFactory.SettingRow("Аппаратное декодирование", OperatingSystem.IsWindows() ? "D3D11 / DXVA2 GPU-ускорение для плавного 4K HDR" : "VA-API / NVDEC / Vulkan GPU-ускорение через libmpv OpenGL", hwSw),
                 UiFactory.Divider(),
                 UiFactory.SettingRow("Шаг перемотки стрелками", "Интервал перемотки клавишами ← / →", rewindBox),
+                UiFactory.Divider(),
+                UiFactory.SettingRow("Кнопка пропуска заставки", "Длительность скачка кнопкой «Пропустить» в плеере", skipIntroBox),
                 UiFactory.Divider(),
                 UiFactory.SettingRow("Таймкоды и продолжение", "Автоматически возобновлять просмотр с места остановки", resumeBox),
                 UiFactory.Divider(),
                 UiFactory.SettingRow("Автопереключение серий", "Запускать следующий эпизод после завершения текущего", autoNextSw),
                 UiFactory.Divider(),
-                UiFactory.SettingRow("Внешний плеер по умолчанию", "Открывать видео сразу в PotPlayer / VLC / MPC-HC вместо встроенного", useExtSw),
+                UiFactory.SettingRow("Внешний плеер по умолчанию", "Открывать видео во внешнем плеере (mpv / VLC / PotPlayer) вместо встроенного", useExtSw),
                 UiFactory.Divider(),
-                UiFactory.SettingRow("Обнаруженные плееры", detectedPlayers.Count > 0 ? $"Найдено программ: {string.Join(", ", detectedPlayers.Select(p => p.Name))}" : "Установите PotPlayer, VLC или MPC-HC либо укажите .exe ниже", detectedBox),
+                UiFactory.SettingRow("Обнаруженные плееры", detectedPlayers.Count > 0 ? $"Найдено программ: {string.Join(", ", detectedPlayers.Select(p => p.Name))}" : "Установите mpv / VLC / Celluloid либо укажите путь ниже", detectedBox),
                 UiFactory.Divider(),
-                UiFactory.SettingRow("Путь к .exe внешнему плееру", "Можно выбрать вручную или оставить автопоиск", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { extPlayerBox, browsePlayerBtn } }),
+                UiFactory.SettingRow("Путь ко внешнему плееру", "Можно выбрать вручную или оставить автопоиск", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { extPlayerBox, browsePlayerBtn } }),
                 UiFactory.Divider(),
-                UiFactory.SettingRow("Медиа-клавиши Windows (SMTC)", "Управление паузой с клавиатуры и оверлея громкости Windows", smtcSw),
+                UiFactory.SettingRow("Медиа-клавиши Windows (SMTC)", OperatingSystem.IsWindows() ? "Управление паузой с клавиатуры и оверлея громкости Windows" : "Доступно только в Windows", smtcSw),
                 UiFactory.Divider(),
                 UiFactory.SettingRow("Discord Rich Presence", "Отображать статус просмотра фильма в профиле Discord", rpcSw),
                 UiFactory.Divider(),
@@ -1031,7 +1097,7 @@ public sealed class SettingsView : UserControl
 
         var magnetBtn = new Button
         {
-            Content = WindowsUriAssociation.IsMagnetRegistered() ? "Зарегистрировано ✓" : "Привязать magnet: и .torrent"
+            Content = WindowsUriAssociation.IsMagnetRegistered() ? "Зарегистрировано ✓" : (OperatingSystem.IsWindows() ? "Привязать magnet: и .torrent" : "Создать .desktop и привязать magnet:")
         };
         magnetBtn.Click += (_, _) =>
         {
@@ -1047,7 +1113,7 @@ public sealed class SettingsView : UserControl
             else await UiFactory.ShowMessageAsync(TopLevel.GetTopLevel(this), "Обновления", err ?? $"Установлена актуальная версия v{_container.Updater.CurrentVersion}");
         };
 
-        root.Children.Add(SectionHeader("💾", "Загрузки, синхронизация и Windows"));
+        root.Children.Add(SectionHeader("💾", "Загрузки, синхронизация и система"));
         root.Children.Add(UiFactory.SurfaceCard(new StackPanel
         {
             Spacing = 2,
@@ -1059,7 +1125,7 @@ public sealed class SettingsView : UserControl
                 UiFactory.Divider(),
                 UiFactory.SettingRow("Приём видео с телефона (LAN Cast)", $"Адрес ПК в локальной сети: {LanCastServer.GetLocalIpHint()}:{s.LanReceiverPort} (перезапуск при смене)", lanCastSw),
                 UiFactory.Divider(),
-                UiFactory.SettingRow("Ссылки magnet: и файлы .torrent", "Открывать торрент-ссылки из браузера напрямую в Prism Desktop", magnetBtn),
+                UiFactory.SettingRow("Ссылки magnet: и файлы .torrent", OperatingSystem.IsWindows() ? "Открывать торрент-ссылки из браузера напрямую в Prism Desktop" : "Устанавливает ~/.local/share/applications/prism-desktop.desktop", magnetBtn),
                 UiFactory.Divider(),
                 UiFactory.SettingRow("Кэш постеров", "Временные изображения TMDB на диске", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { cacheTxt, clearCacheBtn } }),
                 UiFactory.Divider(),

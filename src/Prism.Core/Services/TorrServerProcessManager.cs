@@ -75,6 +75,13 @@ public sealed class TorrServerProcessManager : IDisposable
             }
             if (File.Exists(BinaryPath)) File.Delete(BinaryPath);
             File.Move(tmpPath, BinaryPath);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(BinaryPath,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                    UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                    UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+            }
             StateChanged?.Invoke();
             return (true, "TorrServer установлен");
         }

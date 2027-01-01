@@ -168,7 +168,7 @@ public sealed class MainWindow : AppWindow
             InfoBadge = _downloadsBadge
         };
         var navMyTorrents = new NavigationViewItem { Content = "TorrServer", Tag = "mytorrents", IconSource = new SymbolIconSource { Symbol = Symbol.Globe } };
-        var navPlugins = new NavigationViewItem { Content = "Плагины", Tag = "extensions", IconSource = new SymbolIconSource { Symbol = Symbol.AllApps } };
+        var navPlugins = new NavigationViewItem { Content = "Плагины", Tag = "extensions", IconSource = new SymbolIconSource { Symbol = Symbol.AllApps }, IsVisible = OperatingSystem.IsWindows() };
 
         var navAccount = new NavigationViewItem { Content = "Аккаунт CUB", Tag = "account", IconSource = new SymbolIconSource { Symbol = Symbol.Contact } };
         var navSettings = new NavigationViewItem { Content = "Настройки", Tag = "settings", IconSource = new SymbolIconSource { Symbol = Symbol.Settings } };

@@ -13,14 +13,14 @@ using Prism.Desktop.Integrations;
 namespace Prism.Desktop.Views;
 
 /// <summary>
-/// Owned transparent overlay HUD rendered over the hardware-accelerated libmpv video surface.
-/// Uses crisp vector PathIcons, smooth auto-hide + cursor hide in fullscreen, and in-HUD glass modals.
+/// Cross-platform translucent vector-icon player HUD.
+/// Hosted directly inside PlayerView on Linux (over OpenGL libmpv) or inside a transparent DWM window on Windows.
 /// </summary>
-public sealed class PlayerHudWindow : Window
+public sealed class PlayerHudContent : UserControl
 {
     private static readonly string[] AspectLabels = { "Вписать", "Обрезать", "Растянуть", "16:9" };
 
-    // Material/Fluent 24x24 vector SVG paths (no emoji)
+    // Material/Fluent 24x24 vector SVG paths
     private const string PathBack = "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z";
     private const string PathPlay = "M8 5v14l11-7z";
     private const string PathPause = "M6 19h4V5H6v14zm8-14v14h4V5h-4z";
@@ -37,6 +37,7 @@ public sealed class PlayerHudWindow : Window
     private const string PathSubtitles = "M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z";
     private const string PathSpeed = "M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z";
     private const string PathAspect = "M19 12h-2v3h-3v2h5v-5zM7 9h3V7H5v5h2V9zm14-6H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16.01H3V4.99h18v14.02z";
+    private const string PathTune = "M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z";
     private const string PathDownload = "M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z";
     private const string PathLock = "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z";
     private const string PathLockOpen = "M12 17c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm6-9h-1V6c0-2.76-2.24-5-5-5-2.28 0-4.27 1.54-4.84 3.75-.14.54.18 1.08.72 1.22.53.14 1.08-.18 1.22-.72C9.44 3.93 10.63 3 12 3c1.65 0 3 1.35 3 3v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2z";
@@ -47,6 +48,7 @@ public sealed class PlayerHudWindow : Window
     private const string PathCamera = "M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z";
     private const string PathPip = "M19 7h-8v6h8V7zm2-4H3c-1.1 0-2 .9-2 2v14c0 1.1.9 1.98 2 1.98h18c1.1 0 2-.88 2-1.98V5c0-1.1-.9-2-2-2zm0 16.01H3V4.98h18v14.03z";
     private const string PathSearch = "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z";
+    private const string PathHelp = "M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z";
 
     private readonly Grid _root;
     private readonly Grid _hudContainer;
@@ -98,6 +100,11 @@ public sealed class PlayerHudWindow : Window
     private bool _updatingFromTick;
     private bool _isModalOpen;
 
+    private int _picBrightness;
+    private int _picContrast;
+    private int _picSaturation;
+    private int _picGamma;
+
     public bool IsDraggingSeek => _isDraggingSeek;
 
     public event Action? ClosePlayerRequested;
@@ -118,26 +125,22 @@ public sealed class PlayerHudWindow : Window
     public event Action<double>? AdjustAudioDelayRequested;
     public event Action<double>? AdjustSubtitleDelayRequested;
     public event Action<double>? SetSubtitleScaleRequested;
+    public event Action<int, int, int, int>? SetPictureValuesRequested;
     public event Action? CycleAspectRequested;
     public event Action? DownloadRequested;
     public event Action<string?>? OpenExternalRequested;
     public event Action<KeyEventArgs>? ForwardKeyDown;
+    public event Action<Cursor>? CursorChanged;
 
-    public PlayerHudWindow(int rewindSeconds)
+    public PlayerHudContent(int rewindSeconds, int introSkipSeconds = 85)
     {
-        SystemDecorations = SystemDecorations.None;
-        TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
-        Background = Brushes.Transparent;
-        ShowInTaskbar = false;
-        CanResize = false;
-
+        Focusable = true;
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DropEvent, OnDropSubtitle);
 
         _epBadge.Child = _epBadgeTxt;
         _seekSlider.Classes.Add("player-seek");
 
-        // ---- Top Transparent Bar ----
         var backBtn = GlassIconButton(PathBack, "Закрыть плеер (Esc)", 18);
         backBtn.Click += (_, _) => ClosePlayerRequested?.Invoke();
 
@@ -151,16 +154,19 @@ public sealed class PlayerHudWindow : Window
         audioBtn.Click += (_, _) => OpenTracksModal(audioOnly: true);
 
         var subBtn = GlassPillButton(PathSubtitles, "Субтитры", out _);
-        ToolTip.SetTip(subBtn, "Субтитры");
+        ToolTip.SetTip(subBtn, "Субтитры и онлайн-поиск");
         subBtn.Click += (_, _) => OpenTracksModal(audioOnly: false);
 
         _speedBtn = GlassPillButton(PathSpeed, "1.0x", out _speedLabel);
-        ToolTip.SetTip(_speedBtn, "Скорость и усиление звука");
+        ToolTip.SetTip(_speedBtn, "Скорость, усиление и задержка");
         _speedBtn.Click += (_, _) => OpenSpeedAndBoostModal();
 
         _aspectBtn = GlassPillButton(PathAspect, "Вписать", out _aspectLabel);
         ToolTip.SetTip(_aspectBtn, "Соотношение сторон");
         _aspectBtn.Click += (_, _) => CycleAspectRequested?.Invoke();
+
+        var tuneBtn = GlassIconButton(PathTune, "Картинка (яркость / контраст / цвет)", 17);
+        tuneBtn.Click += (_, _) => OpenPictureModal();
 
         var shotBtn = GlassIconButton(PathCamera, "Скриншот кадра (S)", 17);
         shotBtn.Click += (_, _) => ScreenshotRequested?.Invoke();
@@ -174,8 +180,11 @@ public sealed class PlayerHudWindow : Window
         var lockBtn = GlassIconButton(PathLockOpen, "Заблокировать управление", 17);
         lockBtn.Click += (_, _) => SetLocked(true);
 
+        var helpBtn = GlassIconButton(PathHelp, "Горячие клавиши (F1)", 17);
+        helpBtn.Click += (_, _) => OpenShortcutsModal();
+
         var extBtn = GlassPillButton(PathOpenInNew, "Внешний", out _);
-        ToolTip.SetTip(extBtn, "Открыть во внешнем плеере (PotPlayer / VLC / MPC-HC)");
+        ToolTip.SetTip(extBtn, "Открыть во внешнем плеере");
         extBtn.Click += (_, _) => OpenExternalPlayersModal();
 
         _fsIcon = MakeIcon(PathFullscreen, 18);
@@ -194,7 +203,7 @@ public sealed class PlayerHudWindow : Window
             Orientation = Orientation.Horizontal,
             Spacing = 6,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _episodesBtn, audioBtn, subBtn, _speedBtn, _aspectBtn, shotBtn, pipBtn, dlBtn, lockBtn, extBtn, _fsBtn }
+            Children = { _episodesBtn, audioBtn, subBtn, _speedBtn, _aspectBtn, tuneBtn, shotBtn, pipBtn, dlBtn, lockBtn, helpBtn, extBtn, _fsBtn }
         };
         var topBar = new Grid
         {
@@ -207,7 +216,6 @@ public sealed class PlayerHudWindow : Window
         topBar.Children.Add(topLeft);
         topBar.Children.Add(topRight);
 
-        // ---- Center Transport Controls ----
         var rwBtn = CenterSeekButton(PathReplay, rewindSeconds, $"-{rewindSeconds} сек (←)");
         rwBtn.Click += (_, _) => SeekRelativeRequested?.Invoke(-rewindSeconds);
 
@@ -239,9 +247,9 @@ public sealed class PlayerHudWindow : Window
             Children = { rwBtn, _playPauseBtn, ffBtn }
         };
 
-        // ---- Bottom Translucent Gradient Controls ----
-        var skipChip = GlassPillButton(PathFastForward, "Пропустить +85с", out _);
-        skipChip.Click += (_, _) => SeekRelativeRequested?.Invoke(85);
+        var skipSec = Math.Max(15, introSkipSeconds);
+        var skipChip = GlassPillButton(PathFastForward, $"Пропустить +{skipSec}с", out _);
+        skipChip.Click += (_, _) => SeekRelativeRequested?.Invoke(skipSec);
 
         _nextEpChip = GlassPillButton(PathSkipNext, "Следующая серия", out _);
         _nextEpChip.IsVisible = false;
@@ -259,23 +267,18 @@ public sealed class PlayerHudWindow : Window
             Child = _seekHoverTxt
         };
 
-        var chipsRow = new Grid
+        var rightChips = new StackPanel
         {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            Children =
-            {
-                _seekHoverPill,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 8,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    Children = { skipChip, _nextEpChip }
-                }
-            }
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Children = { skipChip, _nextEpChip }
         };
+        var chipsRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         Grid.SetColumn(_seekHoverPill, 0);
-        Grid.SetColumn((Control)chipsRow.Children[1], 1);
+        Grid.SetColumn(rightChips, 1);
+        chipsRow.Children.Add(_seekHoverPill);
+        chipsRow.Children.Add(rightChips);
 
         _muteIcon = MakeIcon(PathVolumeHigh, 18);
         _muteBtn = new Button
@@ -313,8 +316,7 @@ public sealed class PlayerHudWindow : Window
             if (_seekSlider.Maximum <= 0 || _seekSlider.Bounds.Width <= 0) return;
             var x = Math.Clamp(e.GetPosition(_seekSlider).X, 0, _seekSlider.Bounds.Width);
             var ratio = x / _seekSlider.Bounds.Width;
-            var hoverSec = ratio * _seekSlider.Maximum;
-            _seekHoverTxt.Text = Fmt(hoverSec);
+            _seekHoverTxt.Text = Fmt(ratio * _seekSlider.Maximum);
             _seekHoverPill.Margin = new Thickness(Math.Max(0, x - 24), 0, 0, 0);
             _seekHoverPill.IsVisible = true;
         };
@@ -362,7 +364,6 @@ public sealed class PlayerHudWindow : Window
             Children = { chipsRow, _seekSlider, bottomRow }
         };
 
-        // Top & bottom edge gradients so the center of the movie remains crystal clear
         var backdropScrim = new Border
         {
             Background = new LinearGradientBrush
@@ -389,7 +390,6 @@ public sealed class PlayerHudWindow : Window
             Children = { backdropScrim, topBar, centerTransport, bottomStack }
         };
 
-        // ---- Buffering & Telemetry Pill ----
         _bufferingCenter.Children.Add(new Border
         {
             CornerRadius = new CornerRadius(14),
@@ -405,7 +405,6 @@ public sealed class PlayerHudWindow : Window
             }
         });
 
-        // ---- Gesture / Action Feedback Pill ----
         _feedbackPill = new Border
         {
             IsVisible = false,
@@ -420,7 +419,6 @@ public sealed class PlayerHudWindow : Window
             Child = _feedbackTxt
         };
 
-        // ---- Locked Screen Unlock Pill ----
         var unlockBtn = new Button
         {
             Content = new StackPanel
@@ -445,7 +443,6 @@ public sealed class PlayerHudWindow : Window
             Child = unlockBtn
         };
 
-        // ---- Next Episode Auto-Countdown ----
         var watchNowBtn = new Button { Content = "Смотреть сейчас", Classes = { "accent" }, Focusable = false };
         watchNowBtn.Click += (_, _) => SwitchEpisodeRequested?.Invoke(1);
         var cancelNextBtn = new Button { Content = "Отмена", Classes = { "hud-glass" }, Focusable = false };
@@ -472,7 +469,6 @@ public sealed class PlayerHudWindow : Window
             }
         };
 
-        // ---- In-HUD Translucent Glass Modal Drawer ----
         var closeModalBtn = GlassIconButton(PathClose, "Закрыть", 16);
         closeModalBtn.Click += (_, _) => CloseModal();
         var modalHeader = new DockPanel { LastChildFill = false };
@@ -487,8 +483,8 @@ public sealed class PlayerHudWindow : Window
 
         var modalCard = new Border
         {
-            Width = 440,
-            MaxHeight = 520,
+            Width = 460,
+            MaxHeight = 540,
             CornerRadius = new CornerRadius(16),
             Padding = new Thickness(20),
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -512,7 +508,6 @@ public sealed class PlayerHudWindow : Window
         };
         _modalBackdrop.PointerPressed += (_, _) => CloseModal();
 
-        // 1/255 alpha hit-target catches mouse movement, click, double-click, wheel over video
         _root = new Grid
         {
             Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)),
@@ -557,6 +552,13 @@ public sealed class PlayerHudWindow : Window
         KeyDown += (_, e) =>
         {
             WakeHud();
+            if (e.Key == Key.F1)
+            {
+                if (_isModalOpen) CloseModal();
+                else OpenShortcutsModal();
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.Escape && _isModalOpen)
             {
                 CloseModal();
@@ -670,13 +672,9 @@ public sealed class PlayerHudWindow : Window
         }
 
         if (stats is not null && (stats.DownloadSpeedBytesPerSec > 0 || stats.ActivePeers > 0))
-        {
             _statsCenterTxt.Text = $" • {TorrentTitleParser.FormatBytes(stats.DownloadSpeedBytesPerSec)}/с • Пиры {stats.ActivePeers}/{stats.TotalPeers}";
-        }
         else
-        {
             _statsCenterTxt.Text = "";
-        }
 
         if (paused && !_isLocked) WakeHud();
     }
@@ -714,7 +712,9 @@ public sealed class PlayerHudWindow : Window
     private void SetHudVisible(bool visible)
     {
         _hudVisible = visible;
-        Cursor = visible ? Cursor.Default : new Cursor(StandardCursorType.None);
+        var cursor = visible ? Cursor.Default : new Cursor(StandardCursorType.None);
+        Cursor = cursor;
+        CursorChanged?.Invoke(cursor);
         if (_isLocked)
         {
             _hudContainer.Opacity = 0;
@@ -740,6 +740,7 @@ public sealed class PlayerHudWindow : Window
         _isModalOpen = true;
         _autoHideTimer.Stop();
         Cursor = Cursor.Default;
+        CursorChanged?.Invoke(Cursor.Default);
         _modalTitleTxt.Text = title;
         _modalBody.Children.Clear();
         buildBody(_modalBody);
@@ -842,8 +843,10 @@ public sealed class PlayerHudWindow : Window
                 };
                 pickSubBtn.Click += async (_, _) =>
                 {
+                    var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
                     CloseModal();
-                    var picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false, Title = "Выберите файл субтитров" });
+                    if (storage is null) return;
+                    var picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false, Title = "Выберите файл субтитров" });
                     if (picked.Count > 0) AddSubtitleFileRequested?.Invoke(picked[0].Path.LocalPath);
                 };
                 body.Children.Add(pickSubBtn);
@@ -932,6 +935,83 @@ public sealed class PlayerHudWindow : Window
         });
     }
 
+    private void OpenPictureModal()
+    {
+        ShowModal("Настройка изображения", body =>
+        {
+            Slider MakePicSlider(string label, int initial, Action<int> onUpdate)
+            {
+                var valTxt = new TextBlock { Text = initial.ToString(), Width = 36, HorizontalAlignment = HorizontalAlignment.Right, Foreground = Brushes.LightGray };
+                var sl = new Slider { Minimum = -35, Maximum = 35, Value = initial, TickFrequency = 1, IsSnapToTickEnabled = true };
+                sl.ValueChanged += (_, e) =>
+                {
+                    var v = (int)e.NewValue;
+                    valTxt.Text = v.ToString();
+                    onUpdate(v);
+                    SetPictureValuesRequested?.Invoke(_picBrightness, _picContrast, _picSaturation, _picGamma);
+                };
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("125,*,Auto"), Margin = new Thickness(0, 2) };
+                var lbl = new TextBlock { Text = label, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(lbl, 0);
+                Grid.SetColumn(sl, 1);
+                Grid.SetColumn(valTxt, 2);
+                row.Children.Add(lbl);
+                row.Children.Add(sl);
+                row.Children.Add(valTxt);
+                body.Children.Add(row);
+                return sl;
+            }
+
+            var sBr = MakePicSlider("Яркость", _picBrightness, v => _picBrightness = v);
+            var sCo = MakePicSlider("Контраст", _picContrast, v => _picContrast = v);
+            var sSa = MakePicSlider("Насыщенность", _picSaturation, v => _picSaturation = v);
+            var sGa = MakePicSlider("Гамма", _picGamma, v => _picGamma = v);
+
+            var resetBtn = new Button { Content = "Сбросить по умолчанию", Classes = { "accent" }, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0), Focusable = false };
+            resetBtn.Click += (_, _) =>
+            {
+                _picBrightness = _picContrast = _picSaturation = _picGamma = 0;
+                sBr.Value = sCo.Value = sSa.Value = sGa.Value = 0;
+                SetPictureValuesRequested?.Invoke(0, 0, 0, 0);
+                ShowFeedback("Настройки изображения сброшены");
+            };
+            body.Children.Add(resetBtn);
+        });
+    }
+
+    private void OpenShortcutsModal()
+    {
+        ShowModal("Горячие клавиши плеера", body =>
+        {
+            var items = new[]
+            {
+                ("Space / K / Клик", "Пауза / Воспроизведение"),
+                ("F / F11 / Двойной клик", "Полный экран"),
+                ("← / →", "Перемотка назад / вперёд"),
+                ("↑ / ↓ / Колесо мыши", "Громкость ±5%"),
+                ("M", "Выключить / включить звук"),
+                ("I", "Мини-плеер поверх окон (PiP)"),
+                ("S", "Сохранить скриншот кадра"),
+                ("[ / ]", "Скорость −0.25x / +0.25x"),
+                ("N / P", "Следующая / предыдущая серия"),
+                ("H", "Скрыть / показать интерфейс"),
+                ("F1", "Показать эту подсказку"),
+                ("Esc", "Выйти из режима / закрыть плеер")
+            };
+            foreach (var (key, desc) in items)
+            {
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("180,*"), Margin = new Thickness(0, 3) };
+                var kTxt = new TextBlock { Text = key, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#F5B841")), FontSize = 13 };
+                var dTxt = new TextBlock { Text = desc, Foreground = Brushes.White, FontSize = 13 };
+                Grid.SetColumn(kTxt, 0);
+                Grid.SetColumn(dTxt, 1);
+                row.Children.Add(kTxt);
+                row.Children.Add(dTxt);
+                body.Children.Add(row);
+            }
+        });
+    }
+
     private void OpenEpisodesModal()
     {
         var (queue, _, _, _) = _stateProvider?.Invoke() ?? (default!, 1.0, 0f, 0);
@@ -965,7 +1045,7 @@ public sealed class PlayerHudWindow : Window
             {
                 body.Children.Add(new TextBlock
                 {
-                    Text = "Популярные плееры (PotPlayer, VLC, MPC-HC, mpv) не обнаружены автоматически. Можно открыть через системную программу Windows или указать .exe вручную:",
+                    Text = "Популярные внешние плееры не обнаружены автоматически. Можно открыть через системный обработчик ОС или выбрать файл вручную:",
                     TextWrapping = TextWrapping.Wrap,
                     Foreground = new SolidColorBrush(Color.Parse("#CBD5E1")),
                     FontSize = 12
@@ -979,7 +1059,7 @@ public sealed class PlayerHudWindow : Window
                 body.Children.Add(b);
             }
 
-            var winDefaultBtn = ModalItemButton("Открыть по умолчанию в Windows", false, PathOpenInNew);
+            var winDefaultBtn = ModalItemButton("Открыть по умолчанию в системе", false, PathOpenInNew);
             winDefaultBtn.Click += (_, _) => { CloseModal(); OpenExternalRequested?.Invoke(null); };
             body.Children.Add(winDefaultBtn);
 
@@ -990,7 +1070,7 @@ public sealed class PlayerHudWindow : Window
                     Orientation = Orientation.Horizontal,
                     Spacing = 8,
                     HorizontalAlignment = HorizontalAlignment.Center,
-                    Children = { MakeIcon(PathFolder, 16, Brushes.Black), new TextBlock { Text = "Выбрать другой .exe плеер...", VerticalAlignment = VerticalAlignment.Center } }
+                    Children = { MakeIcon(PathFolder, 16, Brushes.Black), new TextBlock { Text = "Выбрать другой видеоплеер...", VerticalAlignment = VerticalAlignment.Center } }
                 },
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 Classes = { "accent" },
@@ -999,8 +1079,10 @@ public sealed class PlayerHudWindow : Window
             };
             browseBtn.Click += async (_, _) =>
             {
+                var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
                 CloseModal();
-                var picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false, Title = "Выберите .exe видеоплеера" });
+                if (storage is null) return;
+                var picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false, Title = "Выберите исполняемый файл видеоплеера" });
                 if (picked.Count > 0) OpenExternalRequested?.Invoke(picked[0].Path.LocalPath);
             };
             body.Children.Add(browseBtn);
@@ -1140,5 +1222,26 @@ public sealed class PlayerHudWindow : Window
     {
         var ts = TimeSpan.FromSeconds(Math.Max(0, sec));
         return ts.TotalHours >= 1 ? ts.ToString(@"h\:mm\:ss") : ts.ToString(@"mm\:ss");
+    }
+}
+
+/// <summary>
+/// Owned transparent DWM overlay window wrapping PlayerHudContent on Windows (over child HWND video).
+/// </summary>
+public sealed class PlayerHudWindow : Window
+{
+    public PlayerHudContent Hud { get; }
+
+    public PlayerHudWindow(int rewindSeconds, int introSkipSeconds = 85)
+    {
+        SystemDecorations = SystemDecorations.None;
+        TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
+        Background = Brushes.Transparent;
+        ShowInTaskbar = false;
+        CanResize = false;
+
+        Hud = new PlayerHudContent(rewindSeconds, introSkipSeconds);
+        Hud.CursorChanged += c => Cursor = c;
+        Content = Hud;
     }
 }

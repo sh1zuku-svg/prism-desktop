@@ -29,10 +29,9 @@ jobs:
           if ($ref.StartsWith("refs/tags/v")) {
             $ver = $ref.Substring("refs/tags/v".Length)
           } else {
-            $ver = "1.0.0"
+            $ver = "1.2.0"
           }
           "APP_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          Write-Host "Resolved APP_VERSION=$ver"
 
       - name: Restore & Test Prism.Core
         run: |
@@ -43,6 +42,7 @@ jobs:
         run: |
           dotnet publish src/Prism.Desktop/Prism.Desktop.csproj `
             -c Release `
+            -f net8.0-windows10.0.19041.0 `
             -r win-x64 `
             --self-contained true `
             -p:PublishSingleFile=false `
@@ -61,13 +61,11 @@ jobs:
             $asset = $rel.assets | Where-Object { $_.name -match "^mpv-dev-x86_64-.*\.7z$" } | Select-Object -First 1
           }
           if ($asset) {
-            Write-Host "Downloading $($asset.browser_download_url)"
             Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "_deps/mpv-dev.7z"
             7z x "_deps/mpv-dev.7z" -o"_deps/mpv" -y | Out-Null
             $dll = Get-ChildItem -Path "_deps/mpv" -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
             if ($dll) {
               Copy-Item $dll.FullName -Destination "publish/win-x64/libmpv-2.dll" -Force
-              Write-Host "Bundled libmpv-2.dll successfully ($($dll.Length) bytes)"
             }
           }
 
@@ -86,43 +84,191 @@ jobs:
           & $iscc "/DAppVersion=${{ env.APP_VERSION }}" "installer\prism-desktop.iss"
           Get-ChildItem dist
 
-      - name: Upload build artifacts
+      - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: prism-desktop-win-x64
           path: dist/*
 
-      - name: Extract Release Notes
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
+  linux-build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Resolve version
         run: |
-          $tag = "${{ env.APP_VERSION }}"
-          $lines = Get-Content -Path "CHANGELOG.md" -Encoding UTF8
-          $capture = $false
-          $out = New-Object System.Collections.Generic.List[string]
-          foreach ($line in $lines) {
-            if ($line -match "^## v$([regex]::Escape($tag))(\s|$)") {
-              $capture = $true
-              continue
-            }
-            if ($capture -and $line -match "^## v") {
-              break
-            }
-            if ($capture) {
-              $out.Add($line)
-            }
-          }
-          if ($out.Count -eq 0) {
-            $out.Add("Prism Desktop v$tag Windows x64 release (Setup Installer + Portable Zip).")
-          }
-          $out | Set-Content -Path "release_notes.md" -Encoding UTF8
+          REF="${{ github.ref }}"
+          if [[ "$REF" == refs/tags/v* ]]; then
+            VER="${REF#refs/tags/v}"
+          else
+            VER="1.2.0"
+          fi
+          echo "APP_VERSION=$VER" >> "$GITHUB_ENV"
+
+      - name: Test Prism.Core
+        run: dotnet test tests/Prism.Core.Tests/Prism.Core.Tests.csproj -c Release
+
+      - name: Publish Prism.Desktop (linux-x64)
+        run: |
+          dotnet publish src/Prism.Desktop/Prism.Desktop.csproj \
+            -c Release \
+            -f net8.0 \
+            -r linux-x64 \
+            --self-contained true \
+            -p:PublishSingleFile=false \
+            -p:Version=${{ env.APP_VERSION }} \
+            -o publish/linux-x64
+          chmod +x publish/linux-x64/PrismDesktop
+
+      - name: Build Portable .tar.gz
+        run: |
+          mkdir -p dist-linux
+          tar -czf "dist-linux/prism-desktop-portable-v${{ env.APP_VERSION }}-linux-x64.tar.gz" -C publish/linux-x64 .
+
+      - name: Build Debian .deb package
+        run: |
+          VER="${{ env.APP_VERSION }}"
+          DEB_ROOT="pkg-deb"
+          mkdir -p "$DEB_ROOT/DEBIAN" \
+                   "$DEB_ROOT/opt/prism-desktop" \
+                   "$DEB_ROOT/usr/bin" \
+                   "$DEB_ROOT/usr/share/applications" \
+                   "$DEB_ROOT/usr/share/icons/hicolor/192x192/apps"
+
+          cp -a publish/linux-x64/. "$DEB_ROOT/opt/prism-desktop/"
+          chmod +x "$DEB_ROOT/opt/prism-desktop/PrismDesktop"
+          ln -s /opt/prism-desktop/PrismDesktop "$DEB_ROOT/usr/bin/prism-desktop"
+          cp src/Prism.Desktop/Assets/prism.png "$DEB_ROOT/usr/share/icons/hicolor/192x192/apps/prism-desktop.png"
+
+          cat > "$DEB_ROOT/usr/share/applications/prism-desktop.desktop" << 'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=Prism Desktop
+          Comment=Cinema, Torrents & TorrServer Player
+          Exec=/usr/bin/prism-desktop %u
+          Icon=prism-desktop
+          Terminal=false
+          Categories=AudioVideo;Video;Player;
+          MimeType=x-scheme-handler/magnet;application/x-bittorrent;
+          StartupWMClass=PrismDesktop
+          EOF
+
+          SIZE_KB=$(du -sk "$DEB_ROOT/opt" | cut -f1)
+          cat > "$DEB_ROOT/DEBIAN/control" << EOF
+          Package: prism-desktop
+          Version: $VER
+          Section: video
+          Priority: optional
+          Architecture: amd64
+          Installed-Size: $SIZE_KB
+          Depends: libmpv2 | libmpv1, libfontconfig1, libx11-6, libice6, libsm6, xdg-utils
+          Maintainer: Prism Team <noreply@github.com>
+          Description: Prism Desktop Cinema, Torrents and TorrServer Player
+           Cross-platform .NET 8 / Avalonia media catalog, torrent downloader and hardware-accelerated libmpv player.
+          EOF
+
+          dpkg-deb --build --root-owner-group "$DEB_ROOT" "dist-linux/prism-desktop_${VER}_amd64.deb"
+
+      - name: Build AppImage (x86_64)
+        continue-on-error: true
+        run: |
+          VER="${{ env.APP_VERSION }}"
+          APPDIR="PrismDesktop.AppDir"
+          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/icons/hicolor/192x192/apps"
+          cp -a publish/linux-x64/. "$APPDIR/usr/bin/"
+          chmod +x "$APPDIR/usr/bin/PrismDesktop"
+          cp src/Prism.Desktop/Assets/prism.png "$APPDIR/prism-desktop.png"
+          cp src/Prism.Desktop/Assets/prism.png "$APPDIR/.DirIcon"
+          cp src/Prism.Desktop/Assets/prism.png "$APPDIR/usr/share/icons/hicolor/192x192/apps/prism-desktop.png"
+
+          cat > "$APPDIR/prism-desktop.desktop" << 'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=Prism Desktop
+          Comment=Cinema, Torrents & TorrServer Player
+          Exec=PrismDesktop %u
+          Icon=prism-desktop
+          Terminal=false
+          Categories=AudioVideo;Video;Player;
+          MimeType=x-scheme-handler/magnet;application/x-bittorrent;
+          StartupWMClass=PrismDesktop
+          EOF
+
+          cat > "$APPDIR/AppRun" << 'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/bin/PrismDesktop" "$@"
+          EOF
+          chmod +x "$APPDIR/AppRun"
+
+          curl -fsSL -o appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+          chmod +x appimagetool
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool "$APPDIR" "dist-linux/PrismDesktop-v${VER}-x86_64.AppImage"
+          ls -lh dist-linux/
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: prism-desktop-linux-x64
+          path: dist-linux/*
+
+  publish-release:
+    needs: [windows-build, linux-build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        run: |
+          REF="${{ github.ref }}"
+          VER="${REF#refs/tags/v}"
+          echo "APP_VERSION=$VER" >> "$GITHUB_ENV"
+
+      - name: Download Windows & Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+          merge-multiple: true
+
+      - name: Extract Release Notes
+        run: |
+          python3 - << 'PYEOF'
+          import os, re
+          tag = os.environ["APP_VERSION"]
+          with open("CHANGELOG.md", "r", encoding="utf-8") as f:
+              lines = f.read().splitlines()
+          capture = False
+          out = []
+          pat = re.compile(rf"^## v{re.escape(tag)}(\s|$)")
+          for line in lines:
+              if pat.match(line):
+                  capture = True
+                  continue
+              if capture and line.startswith("## v"):
+                  break
+              if capture:
+                  out.append(line)
+          if not out:
+              out = [f"Prism Desktop v{tag} for Windows x64 and Linux x64 (.deb, .AppImage, .tar.gz)."]
+          with open("release_notes.md", "w", encoding="utf-8") as f:
+              f.write("\n".join(out).strip() + "\n")
+          PYEOF
 
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: "Prism Desktop v${{ env.APP_VERSION }}"
           body_path: release_notes.md
-          files: dist/*
+          files: release_assets/*
           draft: false
           prerelease: false
