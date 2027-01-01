@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -24,7 +25,7 @@ public sealed class MainWindow : AppWindow
     private readonly DiscordRpcService _discord;
 
     private readonly NavigationView _nav;
-    private readonly ContentControl _contentHost;
+    private readonly TransitioningContentControl _contentHost;
     private readonly Grid _titleBarRow;
     private readonly Button _backBtn;
     private readonly TextBlock _headerTitleTxt;
@@ -135,10 +136,18 @@ public sealed class MainWindow : AppWindow
             }
         };
 
-        _contentHost = new ContentControl
+        _contentHost = new TransitioningContentControl
         {
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            VerticalContentAlignment = VerticalAlignment.Stretch
+            VerticalContentAlignment = VerticalAlignment.Stretch,
+            PageTransition = new CompositePageTransition
+            {
+                PageTransitions =
+                {
+                    new CrossFade(TimeSpan.FromMilliseconds(200)),
+                    new PageSlide(TimeSpan.FromMilliseconds(200), PageSlide.SlideAxis.Vertical)
+                }
+            }
         };
 
         var navHome = new NavigationViewItem { Content = "Главная", Tag = "home", IconSource = new SymbolIconSource { Symbol = Symbol.Home } };

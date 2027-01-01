@@ -243,13 +243,42 @@ public sealed class DetailView : UserControl
 
             var headerGrid = new Grid
             {
-                ColumnDefinitions = new ColumnDefinitions("Auto,*")
+                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+                Margin = new Thickness(24)
             };
             Grid.SetColumn(posterFrame, 0);
             Grid.SetColumn(rightCol, 1);
             headerGrid.Children.Add(posterFrame);
             headerGrid.Children.Add(rightCol);
-            _body.Children.Add(headerGrid);
+
+            var bgUrl = TmdbApi.ImageUrl(d.Item.BackdropPath ?? d.Item.PosterPath, "w1280", s);
+            var backdropImg = new Image { Stretch = Stretch.UniformToFill, Opacity = 0.45 };
+            _images.Bind(backdropImg, bgUrl, 1280);
+
+            var backdropScrim = new Border
+            {
+                Background = new LinearGradientBrush
+                {
+                    StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
+                    EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
+                    GradientStops =
+                    {
+                        new GradientStop(Color.Parse("#F20E1118"), 0.0),
+                        new GradientStop(Color.Parse("#CC0E1118"), 0.55),
+                        new GradientStop(Color.Parse("#660E1118"), 1.0)
+                    }
+                }
+            };
+
+            _body.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(14),
+                ClipToBounds = true,
+                BorderBrush = new SolidColorBrush(Color.FromArgb(38, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Background = new SolidColorBrush(Color.Parse("#0E1118")),
+                Child = new Grid { Children = { backdropImg, backdropScrim, headerGrid } }
+            });
 
             // Seasons & Episodes
             if (d.Item.MediaType == MediaType.Tv && d.Seasons.Count > 0)

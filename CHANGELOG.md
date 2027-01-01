@@ -1,5 +1,31 @@
 # Changelog
 
+## v1.0.2 — Windows Media Player Style & Smooth Transitions
+
+### English
+- **Windows 11 Media Player UI & Playback Fixes:**
+  - Redesigned `PlayerView` with a sleek rounded bottom transport dock, circular accent Play/Pause button, centered transport controls, and clean Fluent flyouts for Audio/Subtitles and Playback Effects (speed, pure PCM audio boost, aspect ratio).
+  - Made the embedded `libmpv` child `HWND` input-transparent (`WS_DISABLED` + `HTTRANSPARENT`), restoring reliable single-click play/pause, double-click fullscreen, mouse wheel volume, drag-and-drop subtitles, and unbroken keyboard shortcuts without focus theft.
+  - Moved `libmpv` state polling off the UI thread (`Task.Run`) and added seek-bar cooldown so timeline scrubbing never snaps back on network streams.
+- **Smooth Window & Page Transitions:**
+  - Added smooth `200ms` crossfade + vertical slide transitions (`TransitioningContentControl`) when navigating between views, smooth poster fade-in animations, and a full-bleed TMDB backdrop hero card on movie/series detail pages.
+
+### Українська
+- **Плеєр у стилі Windows Media Player та виправлення багів:**
+  - Повністю оновлено плеєр: закруглена панель керування внизу, велика кнопка Play/Pause, спливаючі меню аудіодоріжок/субтитрів та ефектів (швидкість, підсилення звуку, масштаб).
+  - Виправлено перехоплення фокусу та миші вікном `libmpv` (`WS_DISABLED` + `HTTRANSPARENT`): подвійний клік на повний екран, пауза по кліку, гучність колесом миші та гарячі клавіші тепер працюють стабільно.
+  - Прибрано затримки UI при опитуванні `libmpv` та виправлено повернення повзунка перемотки.
+- **Плавні переходи вікон та сторінок:**
+  - Додано плавну анімацію перемикання сторінок (`CrossFade` + легкий зсув), плавну появу постерів та кінематографічний фон на сторінках фільмів і серіалів.
+
+### Русский
+- **Плеер в стиле Windows 11 Media Player и исправление багов:**
+  - Полностью переработан интерфейс плеера: компактный скруглённый нижний док с круглой кнопкой Play/Pause, всплывающие меню дорожек/субтитров и эффектов (скорость, усиление звука, формат кадра).
+  - Исправлен перехват фокуса и мыши дочерним окном `libmpv` (`WS_DISABLED` + `HTTRANSPARENT`): клик паузы, двойной клик для полного экрана, колесо мыши для громкости и горячие клавиши теперь работают без сбоев.
+  - Опрос состояния `libmpv` вынесен из UI-потока, добавлен cooldown перемотки, чтобы ползунок не откатывался при буферизации.
+- **Плавность переключений окон и карточек:**
+  - Добавлена плавная анимация переходов между разделами (`TransitioningContentControl` с `CrossFade`), плавное проявление постеров и кинематографичная шапка с бэкдропом на странице фильма или сериала.
+
 ## v1.0.1 — UI Overhaul, Player Controls & Window Chrome Fixes
 
 ### English

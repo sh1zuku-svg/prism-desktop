@@ -68,7 +68,19 @@ public sealed class AsyncImageService
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (Equals(target.Tag, url))
+                    {
+                        target.Opacity = 0;
                         target.Source = t.Result;
+                        target.Transitions ??= new Avalonia.Animation.Transitions
+                        {
+                            new Avalonia.Animation.DoubleTransition
+                            {
+                                Property = Avalonia.Visual.OpacityProperty,
+                                Duration = TimeSpan.FromMilliseconds(180)
+                            }
+                        };
+                        target.Opacity = 1;
+                    }
                 });
             }
         });

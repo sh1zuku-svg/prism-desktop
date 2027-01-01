@@ -154,13 +154,19 @@ public sealed class MpvEngine : IDisposable
                 MpvNative.SetOption(_ctx, "vo", "gpu");
                 MpvNative.SetOption(_ctx, "hwdec", hardwareDecoding ? "auto-safe" : "no");
                 MpvNative.SetOption(_ctx, "keep-open", "yes");
+                MpvNative.SetOption(_ctx, "idle", "yes");
                 MpvNative.SetOption(_ctx, "osc", "no");
+                MpvNative.SetOption(_ctx, "osd-level", "0");
+                MpvNative.SetOption(_ctx, "ytdl", "no");
                 MpvNative.SetOption(_ctx, "input-default-bindings", "no");
                 MpvNative.SetOption(_ctx, "input-vo-keyboard", "no");
+                MpvNative.SetOption(_ctx, "input-cursor", "no");
+                MpvNative.SetOption(_ctx, "cursor-autohide", "no");
                 MpvNative.SetOption(_ctx, "sub-auto", "fuzzy");
                 MpvNative.SetOption(_ctx, "cache", "yes");
                 MpvNative.SetOption(_ctx, "demuxer-max-bytes", "150M");
-                MpvNative.SetOption(_ctx, "demuxer-readahead-secs", "20");
+                MpvNative.SetOption(_ctx, "demuxer-readahead-secs", "25");
+                MpvNative.SetOption(_ctx, "network-timeout", "20");
 
                 if (MpvNative.Initialize(_ctx) < 0)
                 {
@@ -381,14 +387,9 @@ public sealed class MpvVideoHost : NativeControlHost
 
     private WndProcDelegate? _wndProcDelegate;
     private IntPtr _prevWndProc;
-    private long _lastClickTick;
 
     public IntPtr NativeWindowHandle { get; private set; }
     public event Action<IntPtr>? HandleCreated;
-    public event Action? VideoClicked;
-    public event Action? VideoDoubleClicked;
-    public event Action? VideoPointerMoved;
-    public event Action<double>? VideoWheel;
 
     protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
     {
@@ -435,15 +436,11 @@ public sealed class MpvVideoHost : NativeControlHost
     {
         const uint wmEraseBkgnd = 0x0014;
         const uint wmNcHitTest = 0x0084;
-        const uint wmMouseMove = 0x0200;
-        const uint wmLButtonDown = 0x0201;
-        const uint wmLButtonDblClk = 0x0203;
-        const uint wmMouseWheel = 0x020A;
 
         switch (msg)
         {
             case wmNcHitTest:
-                return (IntPtr)1; // HTCLIENT so Static child receives mouse move/click/wheel
+                return new IntPtr(-1); // HTTRANSPARENT: pass all pointer/wheel/drop input cleanly to Avalonia
 
             case wmEraseBkgnd:
                 if (GetClientRect(hwnd, out var rect))
@@ -453,32 +450,6 @@ public sealed class MpvVideoHost : NativeControlHost
                     return (IntPtr)1;
                 }
                 break;
-
-            case wmMouseMove:
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => VideoPointerMoved?.Invoke());
-                break;
-
-            case wmLButtonDown:
-                var now = Environment.TickCount64;
-                var isDbl = (now - _lastClickTick) <= 360;
-                _lastClickTick = isDbl ? 0 : now;
-                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                {
-                    if (isDbl) VideoDoubleClicked?.Invoke();
-                    else VideoClicked?.Invoke();
-                });
-                return IntPtr.Zero;
-
-            case wmLButtonDblClk:
-                _lastClickTick = 0;
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => VideoDoubleClicked?.Invoke());
-                return IntPtr.Zero;
-
-            case wmMouseWheel:
-                var rawDelta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
-                var notches = rawDelta / 120.0;
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => VideoWheel?.Invoke(notches));
-                return IntPtr.Zero;
         }
 
         return _prevWndProc != IntPtr.Zero
@@ -490,13 +461,13 @@ public sealed class MpvVideoHost : NativeControlHost
     {
         const uint wsChild = 0x40000000;
         const uint wsVisible = 0x10000000;
+        const uint wsDisabled = 0x08000000;
         const uint wsClipSiblings = 0x04000000;
-        const uint ssNotify = 0x00000100;
         return CreateWindowExW(
             0,
             "Static",
             "",
-            wsChild | wsVisible | wsClipSiblings | ssNotify,
+            wsChild | wsVisible | wsDisabled | wsClipSiblings,
             0, 0, 640, 360,
             parent,
             IntPtr.Zero,
