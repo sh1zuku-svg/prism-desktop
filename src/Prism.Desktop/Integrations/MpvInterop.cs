@@ -1,0 +1,428 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json.Nodes;
+using Avalonia.Controls;
+using Avalonia.Platform;
+
+namespace Prism.Desktop.Integrations;
+
+public sealed record MpvTrackInfo(int Id, string Type, string Title, string Lang, string Codec, bool Selected);
+
+public static class MpvLibraryLocator
+{
+    public static string LocalBinDir => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "PrismDesktop", "bin");
+
+    public static string? FindMpvDll()
+    {
+        var names = new[] { "libmpv-2.dll", "mpv-2.dll", "mpv-1.dll" };
+        var dirs = new[]
+        {
+            AppContext.BaseDirectory,
+            LocalBinDir
+        };
+        foreach (var dir in dirs)
+        {
+            foreach (var n in names)
+            {
+                var p = Path.Combine(dir, n);
+                if (File.Exists(p)) return p;
+            }
+        }
+        return null;
+    }
+
+    public static bool IsAvailable => FindMpvDll() is not null;
+}
+
+internal static unsafe class MpvNative
+{
+    private static IntPtr _libHandle = IntPtr.Zero;
+
+    public static bool EnsureLoaded()
+    {
+        if (_libHandle != IntPtr.Zero) return true;
+        var path = MpvLibraryLocator.FindMpvDll();
+        if (path is not null && NativeLibrary.TryLoad(path, out _libHandle)) return true;
+        if (NativeLibrary.TryLoad("libmpv-2.dll", out _libHandle)) return true;
+        if (NativeLibrary.TryLoad("mpv-2.dll", out _libHandle)) return true;
+        return false;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate IntPtr CreateFn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int InitializeFn(IntPtr ctx);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void TerminateDestroyFn(IntPtr ctx);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int SetOptionStringFn(IntPtr ctx, byte* name, byte* data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int SetPropertyStringFn(IntPtr ctx, byte* name, byte* data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate IntPtr GetPropertyStringFn(IntPtr ctx, byte* name);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int CommandFn(IntPtr ctx, byte** args);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void FreeFn(IntPtr data);
+
+    private static T GetExport<T>(string name) where T : Delegate
+    {
+        EnsureLoaded();
+        return Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(_libHandle, name));
+    }
+
+    public static IntPtr Create() => GetExport<CreateFn>("mpv_create")();
+    public static int Initialize(IntPtr ctx) => GetExport<InitializeFn>("mpv_initialize")(ctx);
+    public static void TerminateDestroy(IntPtr ctx) => GetExport<TerminateDestroyFn>("mpv_terminate_destroy")(ctx);
+    public static void Free(IntPtr ptr) => GetExport<FreeFn>("mpv_free")(ptr);
+
+    public static int SetOption(IntPtr ctx, string name, string value)
+    {
+        var nBytes = Encoding.UTF8.GetBytes(name + "\0");
+        var vBytes = Encoding.UTF8.GetBytes(value + "\0");
+        fixed (byte* pn = nBytes)
+        fixed (byte* pv = vBytes)
+            return GetExport<SetOptionStringFn>("mpv_set_option_string")(ctx, pn, pv);
+    }
+
+    public static int SetProperty(IntPtr ctx, string name, string value)
+    {
+        var nBytes = Encoding.UTF8.GetBytes(name + "\0");
+        var vBytes = Encoding.UTF8.GetBytes(value + "\0");
+        fixed (byte* pn = nBytes)
+        fixed (byte* pv = vBytes)
+            return GetExport<SetPropertyStringFn>("mpv_set_property_string")(ctx, pn, pv);
+    }
+
+    public static string? GetProperty(IntPtr ctx, string name)
+    {
+        var nBytes = Encoding.UTF8.GetBytes(name + "\0");
+        fixed (byte* pn = nBytes)
+        {
+            var ptr = GetExport<GetPropertyStringFn>("mpv_get_property_string")(ctx, pn);
+            if (ptr == IntPtr.Zero) return null;
+            try { return Marshal.PtrToStringUTF8(ptr); }
+            finally { Free(ptr); }
+        }
+    }
+
+    public static int Command(IntPtr ctx, params string[] args)
+    {
+        var utf8 = args.Select(a => Encoding.UTF8.GetBytes(a + "\0")).ToArray();
+        var ptrs = stackalloc byte*[utf8.Length + 1];
+        var handles = new GCHandle[utf8.Length];
+        try
+        {
+            for (var i = 0; i < utf8.Length; i++)
+            {
+                handles[i] = GCHandle.Alloc(utf8[i], GCHandleType.Pinned);
+                ptrs[i] = (byte*)handles[i].AddrOfPinnedObject();
+            }
+            ptrs[utf8.Length] = null;
+            return GetExport<CommandFn>("mpv_command")(ctx, ptrs);
+        }
+        finally
+        {
+            foreach (var h in handles) if (h.IsAllocated) h.Free();
+        }
+    }
+}
+
+public sealed class MpvEngine : IDisposable
+{
+    private IntPtr _ctx = IntPtr.Zero;
+    private readonly object _lock = new();
+
+    public bool IsInitialized => _ctx != IntPtr.Zero;
+
+    public bool Initialize(IntPtr windowHandle, bool hardwareDecoding = true)
+    {
+        lock (_lock)
+        {
+            if (_ctx != IntPtr.Zero) return true;
+            if (!MpvNative.EnsureLoaded()) return false;
+
+            try
+            {
+                _ctx = MpvNative.Create();
+                if (_ctx == IntPtr.Zero) return false;
+
+                MpvNative.SetOption(_ctx, "wid", windowHandle.ToInt64().ToString(CultureInfo.InvariantCulture));
+                MpvNative.SetOption(_ctx, "vo", "gpu");
+                MpvNative.SetOption(_ctx, "hwdec", hardwareDecoding ? "auto-safe" : "no");
+                MpvNative.SetOption(_ctx, "keep-open", "yes");
+                MpvNative.SetOption(_ctx, "osc", "no");
+                MpvNative.SetOption(_ctx, "input-default-bindings", "no");
+                MpvNative.SetOption(_ctx, "input-vo-keyboard", "no");
+                MpvNative.SetOption(_ctx, "sub-auto", "fuzzy");
+                MpvNative.SetOption(_ctx, "cache", "yes");
+                MpvNative.SetOption(_ctx, "demuxer-max-bytes", "150M");
+                MpvNative.SetOption(_ctx, "demuxer-readahead-secs", "20");
+
+                if (MpvNative.Initialize(_ctx) < 0)
+                {
+                    MpvNative.TerminateDestroy(_ctx);
+                    _ctx = IntPtr.Zero;
+                    return false;
+                }
+                return true;
+            }
+            catch
+            {
+                if (_ctx != IntPtr.Zero)
+                {
+                    try { MpvNative.TerminateDestroy(_ctx); } catch { }
+                    _ctx = IntPtr.Zero;
+                }
+                return false;
+            }
+        }
+    }
+
+    public void LoadFile(string url)
+    {
+        lock (_lock)
+        {
+            if (_ctx == IntPtr.Zero) return;
+            MpvNative.Command(_ctx, "loadfile", url, "replace");
+            MpvNative.SetProperty(_ctx, "pause", "no");
+        }
+    }
+
+    public void SetPaused(bool paused)
+    {
+        lock (_lock) { if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "pause", paused ? "yes" : "no"); }
+    }
+
+    public void TogglePause()
+    {
+        lock (_lock)
+        {
+            if (_ctx == IntPtr.Zero) return;
+            var cur = MpvNative.GetProperty(_ctx, "pause") == "yes";
+            MpvNative.SetProperty(_ctx, "pause", cur ? "no" : "yes");
+        }
+    }
+
+    public void SeekRelative(double seconds)
+    {
+        lock (_lock)
+        {
+            if (_ctx == IntPtr.Zero) return;
+            MpvNative.Command(_ctx, "seek", seconds.ToString("0.###", CultureInfo.InvariantCulture), "relative");
+        }
+    }
+
+    public void SeekAbsolute(double seconds)
+    {
+        lock (_lock)
+        {
+            if (_ctx == IntPtr.Zero) return;
+            MpvNative.Command(_ctx, "seek", Math.Max(0, seconds).ToString("0.###", CultureInfo.InvariantCulture), "absolute");
+        }
+    }
+
+    public void SetSpeed(double speed)
+    {
+        lock (_lock)
+        {
+            if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "speed", speed.ToString("0.00", CultureInfo.InvariantCulture));
+        }
+    }
+
+    public void SetVolume(int vol0To100)
+    {
+        lock (_lock)
+        {
+            if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "volume", Math.Clamp(vol0To100, 0, 100).ToString(CultureInfo.InvariantCulture));
+        }
+    }
+
+    public void SetMute(bool muted)
+    {
+        lock (_lock)
+        {
+            if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "mute", muted ? "yes" : "no");
+        }
+    }
+
+    /// <summary>
+    /// Transparent linear PCM gain via FFmpeg volume + alimiter (no tin-can compressor distortion).
+    /// </summary>
+    public void SetAudioBoostDb(float boostDb)
+    {
+        lock (_lock)
+        {
+            if (_ctx == IntPtr.Zero) return;
+            if (boostDb <= 0.1f)
+            {
+                MpvNative.SetProperty(_ctx, "af", "");
+            }
+            else
+            {
+                var dbStr = boostDb.ToString("0.0", CultureInfo.InvariantCulture);
+                MpvNative.SetProperty(_ctx, "af", $"lavfi=[volume={dbStr}dB:precision=float,alimiter=limit=0.92]");
+            }
+        }
+    }
+
+    public void SetAspectMode(int mode)
+    {
+        lock (_lock)
+        {
+            if (_ctx == IntPtr.Zero) return;
+            switch (mode % 4)
+            {
+                case 0: // Fit
+                    MpvNative.SetProperty(_ctx, "panscan", "0.0");
+                    MpvNative.SetProperty(_ctx, "keepaspect", "yes");
+                    MpvNative.SetProperty(_ctx, "video-aspect-override", "-1");
+                    break;
+                case 1: // Zoom / Crop
+                    MpvNative.SetProperty(_ctx, "keepaspect", "yes");
+                    MpvNative.SetProperty(_ctx, "panscan", "1.0");
+                    MpvNative.SetProperty(_ctx, "video-aspect-override", "-1");
+                    break;
+                case 2: // Stretch / Fill
+                    MpvNative.SetProperty(_ctx, "panscan", "0.0");
+                    MpvNative.SetProperty(_ctx, "keepaspect", "no");
+                    break;
+                default: // 16:9 forced
+                    MpvNative.SetProperty(_ctx, "panscan", "0.0");
+                    MpvNative.SetProperty(_ctx, "keepaspect", "yes");
+                    MpvNative.SetProperty(_ctx, "video-aspect-override", "1.7777");
+                    break;
+            }
+        }
+    }
+
+    public void SetAudioTrack(int id)
+    {
+        lock (_lock) { if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "aid", id.ToString(CultureInfo.InvariantCulture)); }
+    }
+
+    public void SetSubtitleTrack(int id)
+    {
+        lock (_lock)
+        {
+            if (_ctx == IntPtr.Zero) return;
+            MpvNative.SetProperty(_ctx, "sid", id <= 0 ? "no" : id.ToString(CultureInfo.InvariantCulture));
+        }
+    }
+
+    public void AddExternalSubtitle(string filePath)
+    {
+        lock (_lock)
+        {
+            if (_ctx != IntPtr.Zero) MpvNative.Command(_ctx, "sub-add", filePath, "select");
+        }
+    }
+
+    public (double PositionSec, double DurationSec, bool Paused, bool Buffering, bool EofReached) ReadState()
+    {
+        lock (_lock)
+        {
+            if (_ctx == IntPtr.Zero) return (0, 0, true, false, false);
+            double.TryParse(MpvNative.GetProperty(_ctx, "time-pos"), NumberStyles.Any, CultureInfo.InvariantCulture, out var pos);
+            double.TryParse(MpvNative.GetProperty(_ctx, "duration"), NumberStyles.Any, CultureInfo.InvariantCulture, out var dur);
+            var paused = MpvNative.GetProperty(_ctx, "pause") == "yes";
+            var buffering = MpvNative.GetProperty(_ctx, "paused-for-cache") == "yes";
+            var eof = MpvNative.GetProperty(_ctx, "eof-reached") == "yes";
+            return (pos, dur, paused, buffering, eof);
+        }
+    }
+
+    public IReadOnlyList<MpvTrackInfo> GetTracks()
+    {
+        lock (_lock)
+        {
+            if (_ctx == IntPtr.Zero) return Array.Empty<MpvTrackInfo>();
+            var json = MpvNative.GetProperty(_ctx, "track-list");
+            if (string.IsNullOrWhiteSpace(json) || JsonNode.Parse(json) is not JsonArray arr)
+                return Array.Empty<MpvTrackInfo>();
+
+            var list = new List<MpvTrackInfo>();
+            foreach (var t in arr)
+            {
+                if (t is null) continue;
+                var type = t["type"]?.GetValue<string>() ?? "";
+                if (type is not ("audio" or "sub")) continue;
+                list.Add(new MpvTrackInfo(
+                    Id: t["id"]?.GetValue<int>() ?? 0,
+                    Type: type,
+                    Title: t["title"]?.GetValue<string>() ?? "",
+                    Lang: t["lang"]?.GetValue<string>() ?? "",
+                    Codec: t["codec"]?.GetValue<string>() ?? "",
+                    Selected: t["selected"]?.GetValue<bool>() ?? false));
+            }
+            return list;
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            if (_ctx != IntPtr.Zero)
+            {
+                try { MpvNative.TerminateDestroy(_ctx); } catch { }
+                _ctx = IntPtr.Zero;
+            }
+        }
+    }
+}
+
+public sealed class MpvVideoHost : NativeControlHost
+{
+    public IntPtr NativeWindowHandle { get; private set; }
+    public event Action<IntPtr>? HandleCreated;
+
+    protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var hwnd = CreateWin32Child(parent.Handle);
+            NativeWindowHandle = hwnd;
+            HandleCreated?.Invoke(hwnd);
+            return new PlatformHandle(hwnd, "HWND");
+        }
+        return base.CreateNativeControlCore(parent);
+    }
+
+    protected override void DestroyNativeControlCore(IPlatformHandle control)
+    {
+        if (OperatingSystem.IsWindows() && control.Handle != IntPtr.Zero)
+        {
+            DestroyWindow(control.Handle);
+        }
+        NativeWindowHandle = IntPtr.Zero;
+        base.DestroyNativeControlCore(control);
+    }
+
+    private static IntPtr CreateWin32Child(IntPtr parent)
+    {
+        const uint wsChild = 0x40000000;
+        const uint wsVisible = 0x10000000;
+        return CreateWindowExW(
+            0,
+            "Static",
+            "",
+            wsChild | wsVisible,
+            0, 0, 640, 360,
+            parent,
+            IntPtr.Zero,
+            IntPtr.Zero,
+            IntPtr.Zero);
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr CreateWindowExW(
+        uint exStyle, string className, string windowName, uint style,
+        int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyWindow(IntPtr hwnd);
+}

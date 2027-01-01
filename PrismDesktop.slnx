@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Prism.Core/Prism.Core.csproj" />
+    <Project Path="src/Prism.Desktop/Prism.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Prism.Core.Tests/Prism.Core.Tests.csproj" />
+  </Folder>
+</Solution>

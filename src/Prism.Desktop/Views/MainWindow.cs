@@ -1,0 +1,719 @@
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using FluentAvalonia.UI.Controls;
+using FluentAvalonia.UI.Windowing;
+using Prism.Core.Models;
+using Prism.Core.Services;
+using Prism.Desktop.Integrations;
+using Prism.Desktop.Services;
+using Prism.Desktop.Theming;
+
+namespace Prism.Desktop.Views;
+
+public sealed class MainWindow : AppWindow
+{
+    private readonly PrismContainer _c;
+    private readonly AsyncImageService _images;
+    private readonly PluginBridgeDesktop _pluginBridge;
+    private readonly WindowsSmtcService _smtc;
+    private readonly DiscordRpcService _discord;
+
+    private readonly NavigationView _nav;
+    private readonly ContentControl _contentHost;
+    private readonly Grid _playerOverlay;
+    private readonly Border _toastBanner;
+    private readonly TextBlock _toastText;
+    private readonly InfoBadge _downloadsBadge;
+    private readonly Border _torrDot;
+    private readonly TextBlock _torrLabel;
+    private readonly TextBox _titleSearchBox;
+
+    private readonly Stack<Func<Control>> _backStack = new();
+    private Func<Control>? _currentFactory;
+    private PlayerView? _activePlayer;
+    private WindowState _stateBeforeFullscreen = WindowState.Normal;
+    private string? _lastModalShownId;
+    private bool _forceClose;
+    private DispatcherTimer? _toastTimer;
+    private DispatcherTimer? _statusTimer;
+
+    public MainWindow(
+        PrismContainer container,
+        AsyncImageService images,
+        PluginBridgeDesktop pluginBridge,
+        WindowsSmtcService smtc,
+        DiscordRpcService discord)
+    {
+        _c = container;
+        _images = images;
+        _pluginBridge = pluginBridge;
+        _smtc = smtc;
+        _discord = discord;
+
+        Title = "Prism";
+        Width = 1320;
+        Height = 840;
+        MinWidth = 960;
+        MinHeight = 640;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+        try
+        {
+            var iconUri = new Uri("avares://PrismDesktop/Assets/prism.png");
+            using var iconStream = Avalonia.Platform.AssetLoader.Open(iconUri);
+            Icon = new Avalonia.Media.Imaging.Bitmap(iconStream);
+        }
+        catch { /* fallback */ }
+
+        TitleBar.ExtendsContentIntoTitleBar = true;
+        TitleBar.TitleBarHitTestType = TitleBarHitTestType.Complex;
+
+        _downloadsBadge = new InfoBadge { Value = 0, IsVisible = false };
+        _torrDot = new Border
+        {
+            Width = 8,
+            Height = 8,
+            CornerRadius = new CornerRadius(4),
+            Background = new SolidColorBrush(Color.Parse("#888899")),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _torrLabel = new TextBlock
+        {
+            Text = "TorrServer",
+            FontSize = 11,
+            Opacity = 0.78,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        _titleSearchBox = new TextBox
+        {
+            Watermark = "Поиск фильмов, сериалов, персон...",
+            Width = 340,
+            Height = 30,
+            FontSize = 12,
+            CornerRadius = new CornerRadius(6),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _titleSearchBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                var q = _titleSearchBox.Text?.Trim();
+                if (!string.IsNullOrWhiteSpace(q))
+                {
+                    NavigateTo(() => CreateSearchView(q), pushBack: true, navTag: "search");
+                }
+                else
+                {
+                    NavigateTo(() => CreateSearchView(null), pushBack: true, navTag: "search");
+                }
+            }
+        };
+
+        _contentHost = new ContentControl
+        {
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Stretch
+        };
+
+        var navHome = new NavigationViewItem { Content = "Главная", Tag = "home", IconSource = new SymbolIconSource { Symbol = Symbol.Home } };
+        var navCatalog = new NavigationViewItem { Content = "Каталог", Tag = "catalog", IconSource = new SymbolIconSource { Symbol = Symbol.Library } };
+        var navSearch = new NavigationViewItem { Content = "Поиск", Tag = "search", IconSource = new SymbolIconSource { Symbol = Symbol.Find } };
+        var navTorrents = new NavigationViewItem { Content = "Торренты", Tag = "torrents", IconSource = new SymbolIconSource { Symbol = Symbol.Download } };
+        var navBookmarks = new NavigationViewItem { Content = "Закладки", Tag = "bookmarks", IconSource = new SymbolIconSource { Symbol = Symbol.Bookmark } };
+        var navDownloads = new NavigationViewItem
+        {
+            Content = "Загрузки",
+            Tag = "downloads",
+            IconSource = new SymbolIconSource { Symbol = Symbol.SaveLocal },
+            InfoBadge = _downloadsBadge
+        };
+        var navMyTorrents = new NavigationViewItem { Content = "TorrServer", Tag = "mytorrents", IconSource = new SymbolIconSource { Symbol = Symbol.Globe } };
+        var navPlugins = new NavigationViewItem { Content = "Плагины", Tag = "extensions", IconSource = new SymbolIconSource { Symbol = Symbol.AllApps } };
+
+        var navAccount = new NavigationViewItem { Content = "Аккаунт CUB", Tag = "account", IconSource = new SymbolIconSource { Symbol = Symbol.Contact } };
+        var navSettings = new NavigationViewItem { Content = "Настройки", Tag = "settings", IconSource = new SymbolIconSource { Symbol = Symbol.Settings } };
+
+        var torrStatusPill = new Border
+        {
+            Margin = new Thickness(12, 4, 12, 8),
+            Padding = new Thickness(10, 6),
+            CornerRadius = new CornerRadius(8),
+            Background = new SolidColorBrush(Color.Parse("#18FFFFFF")),
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children = { _torrDot, _torrLabel }
+            }
+        };
+
+        var headerBar = BuildTitleBarHeader();
+
+        _nav = new NavigationView
+        {
+            IsBackButtonVisible = true,
+            IsBackEnabled = false,
+            IsSettingsVisible = false,
+            PaneDisplayMode = NavigationViewPaneDisplayMode.Left,
+            OpenPaneLength = 220,
+            CompactPaneLength = 52,
+            Header = headerBar,
+            Content = _contentHost,
+            PaneFooter = torrStatusPill
+        };
+        _nav.MenuItems.Add(navHome);
+        _nav.MenuItems.Add(navCatalog);
+        _nav.MenuItems.Add(navSearch);
+        _nav.MenuItems.Add(navTorrents);
+        _nav.MenuItems.Add(navBookmarks);
+        _nav.MenuItems.Add(navDownloads);
+        _nav.MenuItems.Add(navMyTorrents);
+        _nav.MenuItems.Add(navPlugins);
+
+        _nav.FooterMenuItems.Add(navAccount);
+        _nav.FooterMenuItems.Add(navSettings);
+
+        _nav.ItemInvoked += OnNavItemInvoked;
+        _nav.BackRequested += (_, _) => GoBack();
+        _nav.SelectedItem = navHome;
+
+        _playerOverlay = new Grid
+        {
+            IsVisible = false,
+            ZIndex = 50
+        };
+
+        _toastText = new TextBlock
+        {
+            FontSize = 13,
+            Foreground = Brushes.White,
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 360
+        };
+        _toastBanner = new Border
+        {
+            IsVisible = false,
+            ZIndex = 80,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 24, 24),
+            Padding = new Thickness(16, 10),
+            CornerRadius = new CornerRadius(10),
+            Background = new SolidColorBrush(Color.Parse("#EB1E222D")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#44FFFFFF")),
+            BorderThickness = new Thickness(1),
+            Child = _toastText
+        };
+
+        Content = new Grid
+        {
+            Children =
+            {
+                _nav,
+                _playerOverlay,
+                _toastBanner
+            }
+        };
+
+        WireEvents();
+        RefreshTheme();
+        NavigateTo(() => CreateHomeView(), pushBack: false, navTag: "home");
+
+        Opened += async (_, _) => await OnWindowOpenedAsync();
+        Closing += OnWindowClosing;
+        KeyDown += OnGlobalKeyDown;
+    }
+
+    private Control BuildTitleBarHeader()
+    {
+        var logo = new Border
+        {
+            Width = 22,
+            Height = 22,
+            CornerRadius = new CornerRadius(6),
+            Background = new SolidColorBrush(Color.Parse("#F5B841")),
+            Child = new TextBlock
+            {
+                Text = "P",
+                FontWeight = FontWeight.Bold,
+                FontSize = 13,
+                Foreground = Brushes.Black,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+
+        var titleText = new TextBlock
+        {
+            Text = "Prism",
+            FontSize = 14,
+            FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var left = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { logo, titleText }
+        };
+
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            Margin = new Thickness(16, 10, 148, 6),
+            Height = 36
+        };
+        row.Children.Add(left);
+
+        Grid.SetColumn(_titleSearchBox, 1);
+        _titleSearchBox.HorizontalAlignment = HorizontalAlignment.Center;
+        row.Children.Add(_titleSearchBox);
+
+        return row;
+    }
+
+    private void WireEvents()
+    {
+        _pluginBridge.NotificationRequested += msg =>
+            Dispatcher.UIThread.Post(() => ShowToast(msg));
+
+        _pluginBridge.PlayRequested += req =>
+            Dispatcher.UIThread.Post(() =>
+            {
+                var q = new PlaybackQueueContext("", req.Playlist.ToList(), 0, 0, MediaType.Movie, null);
+                OpenPlayer(req.Url, req.Title, q);
+            });
+
+        _pluginBridge.StateChanged += () =>
+            Dispatcher.UIThread.Post(async () =>
+            {
+                var modal = _pluginBridge.ActiveModal;
+                if (modal is not null && modal.ModalId != _lastModalShownId)
+                {
+                    _lastModalShownId = modal.ModalId;
+                    await ShowPluginModalAsync(modal);
+                }
+            });
+
+        _c.DownloadManager.DownloadsChanged += () =>
+            Dispatcher.UIThread.Post(async () => await UpdateBadgesAsync());
+
+        _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _statusTimer.Tick += async (_, _) => await RefreshTorrStatusAsync();
+        _statusTimer.Start();
+    }
+
+    private async Task OnWindowOpenedAsync()
+    {
+        ApplyBackdropAndStyle();
+        await UpdateBadgesAsync();
+        await RefreshTorrStatusAsync();
+
+        var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        var plugins = await _c.Database.GetPluginsAsync();
+        var enabledPlugins = plugins
+            .Where(p => p.Enabled)
+            .Select(p => p.Url)
+            .ToList();
+        if (enabledPlugins.Count > 0 && hwnd != IntPtr.Zero)
+        {
+            _ = _pluginBridge.SyncPluginsAsync(hwnd, enabledPlugins);
+        }
+
+        _ = CheckUpdatesOnStartupAsync();
+    }
+
+    private async Task CheckUpdatesOnStartupAsync()
+    {
+        var (res, _) = await _c.Updater.CheckForUpdatesAsync();
+        if (res is { IsUpdateAvailable: true })
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => ShowUpdateDialogAsync(res));
+        }
+    }
+
+    private async Task RefreshTorrStatusAsync()
+    {
+        var status = await _c.TorrServer.CheckStatusAsync();
+        var ok = status.Connected;
+        _torrDot.Background = new SolidColorBrush(Color.Parse(ok ? "#34D399" : "#F87171"));
+        var mode = _c.SettingsRepo.CurrentSettings.UseEmbeddedTorrServer ? "Встроенный" : "Удалённый";
+        _torrLabel.Text = ok ? $"TorrServer ({mode})" : "TorrServer offline";
+    }
+
+    private async Task UpdateBadgesAsync()
+    {
+        var items = await _c.DownloadManager.GetDownloadsAsync();
+        var activeCount = items.Count(d =>
+            d.Status == DownloadStatus.Downloading ||
+            d.Status == DownloadStatus.Queued);
+        _downloadsBadge.Value = activeCount;
+        _downloadsBadge.IsVisible = activeCount > 0;
+    }
+
+    private void OnNavItemInvoked(object? sender, NavigationViewItemInvokedEventArgs e)
+    {
+        var tag = (e.InvokedItemContainer as NavigationViewItem)?.Tag?.ToString();
+        if (string.IsNullOrWhiteSpace(tag)) return;
+
+        switch (tag)
+        {
+            case "home":
+                NavigateTo(() => CreateHomeView(), pushBack: false, navTag: "home");
+                break;
+            case "catalog":
+                NavigateTo(() => CreateCatalogView(null), pushBack: false, navTag: "catalog");
+                break;
+            case "search":
+                NavigateTo(() => CreateSearchView(null), pushBack: false, navTag: "search");
+                break;
+            case "torrents":
+                NavigateTo(() => CreateTorrentsView(null, ""), pushBack: false, navTag: "torrents");
+                break;
+            case "bookmarks":
+                NavigateTo(() => new BookmarksView(_c, _images, OpenDetail), pushBack: false, navTag: "bookmarks");
+                break;
+            case "downloads":
+                NavigateTo(() => new DownloadsView(_c, _images, OpenDetailById, OpenPlayer), pushBack: false, navTag: "downloads");
+                break;
+            case "mytorrents":
+                NavigateTo(() => new MyTorrentsView(_c, OpenPlayer), pushBack: false, navTag: "mytorrents");
+                break;
+            case "extensions":
+                NavigateTo(() => new ExtensionsView(_c, _pluginBridge, () => TryGetPlatformHandle()?.Handle ?? IntPtr.Zero), pushBack: false, navTag: "extensions");
+                break;
+            case "account":
+                NavigateTo(() => new AccountView(_c), pushBack: false, navTag: "account");
+                break;
+            case "settings":
+                NavigateTo(() => new SettingsView(_c, RefreshTheme, res => _ = ShowUpdateDialogAsync(res)), pushBack: false, navTag: "settings");
+                break;
+        }
+    }
+
+    private Control CreateHomeView() =>
+        new HomeView(
+            _c,
+            _images,
+            _pluginBridge,
+            onOpenDetail: OpenDetail,
+            onOpenRowMore: row => NavigateTo(() => CreateCatalogView(row), pushBack: true, navTag: "catalog"),
+            onQuickDownload: item => OpenTorrents(item, item.Title),
+            onHeroTorrents: item => OpenTorrents(item, item.Title));
+
+    private Control CreateCatalogView(ContentRow? initialRow) =>
+        new CatalogFilterView(_c, _images, OpenDetail, initialRow);
+
+    private Control CreateSearchView(string? query) =>
+        new SearchView(_c, _images, OpenDetail, q => OpenTorrents(null, q), query);
+
+    private Control CreateTorrentsView(MediaItem? movie, string query) =>
+        new TorrentsView(_c, movie, query, OpenPlayer);
+
+    private void OpenDetail(MediaItem item) => OpenDetailById(item.MediaType, item.Id);
+
+    private void OpenDetailById(MediaType type, int cardId)
+    {
+        NavigateTo(
+            () => new DetailView(
+                _c,
+                _images,
+                _pluginBridge,
+                type,
+                cardId,
+                onBack: GoBack,
+                onOpenDetail: OpenDetail,
+                onOpenTorrents: item => OpenTorrents(item, item.Title),
+                onPlay: OpenPlayer,
+                onOpenDownloads: () => NavigateTo(
+                    () => new DownloadsView(_c, _images, OpenDetailById, OpenPlayer),
+                    pushBack: true,
+                    navTag: "downloads")),
+            pushBack: true);
+    }
+
+    private void OpenTorrents(MediaItem? movie, string query)
+    {
+        NavigateTo(() => CreateTorrentsView(movie, query), pushBack: true, navTag: "torrents");
+    }
+
+    private void NavigateTo(Func<Control> factory, bool pushBack, string? navTag = null)
+    {
+        if (pushBack && _currentFactory is not null)
+        {
+            _backStack.Push(_currentFactory);
+        }
+        else if (!pushBack)
+        {
+            _backStack.Clear();
+        }
+
+        _currentFactory = factory;
+        _contentHost.Content = factory();
+        _nav.IsBackEnabled = _backStack.Count > 0;
+
+        if (navTag is not null)
+        {
+            SelectNavTag(navTag);
+        }
+    }
+
+    private void SelectNavTag(string tag)
+    {
+        foreach (var item in _nav.MenuItems.OfType<NavigationViewItem>())
+        {
+            if (Equals(item.Tag, tag))
+            {
+                _nav.SelectedItem = item;
+                return;
+            }
+        }
+        foreach (var item in _nav.FooterMenuItems.OfType<NavigationViewItem>())
+        {
+            if (Equals(item.Tag, tag))
+            {
+                _nav.SelectedItem = item;
+                return;
+            }
+        }
+    }
+
+    private void GoBack()
+    {
+        if (_activePlayer is not null)
+        {
+            ClosePlayer();
+            return;
+        }
+        if (_backStack.Count == 0) return;
+        _currentFactory = _backStack.Pop();
+        _contentHost.Content = _currentFactory();
+        _nav.IsBackEnabled = _backStack.Count > 0;
+    }
+
+    public void OpenPlayer(string url, string title, PlaybackQueueContext queue)
+    {
+        ClosePlayer();
+        _c.ActivePlaybackQueue = queue;
+        var player = new PlayerView(
+            _c,
+            _smtc,
+            _discord,
+            url,
+            title,
+            queue,
+            onClose: ClosePlayer,
+            onToggleFullscreen: SetFullscreen);
+        _activePlayer = player;
+        _playerOverlay.Children.Clear();
+        _playerOverlay.Children.Add(player);
+        _playerOverlay.IsVisible = true;
+    }
+
+    private void ClosePlayer()
+    {
+        if (_activePlayer is null) return;
+        _playerOverlay.IsVisible = false;
+        _playerOverlay.Children.Clear();
+        _activePlayer.Dispose();
+        _activePlayer = null;
+        if (WindowState == WindowState.FullScreen)
+        {
+            WindowState = _stateBeforeFullscreen;
+        }
+        _discord.SetBrowsing("В каталоге Prism");
+    }
+
+    private void SetFullscreen(bool fullscreen)
+    {
+        if (fullscreen && WindowState != WindowState.FullScreen)
+        {
+            _stateBeforeFullscreen = WindowState;
+            WindowState = WindowState.FullScreen;
+        }
+        else if (!fullscreen && WindowState == WindowState.FullScreen)
+        {
+            WindowState = _stateBeforeFullscreen;
+        }
+    }
+
+    private void RefreshTheme()
+    {
+        if (Application.Current is null) return;
+        var s = _c.SettingsRepo.CurrentSettings;
+        WindowsThemeManager.ApplyToApp(Application.Current, s);
+        ApplyBackdropAndStyle();
+    }
+
+    private void ApplyBackdropAndStyle()
+    {
+        WindowsThemeManager.ApplyToWindow(this, _c.SettingsRepo.CurrentSettings);
+    }
+
+    private void ShowToast(string text)
+    {
+        _toastText.Text = text;
+        _toastBanner.IsVisible = true;
+        _toastTimer?.Stop();
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastBanner.IsVisible = false;
+            _toastTimer.Stop();
+        };
+        _toastTimer.Start();
+    }
+
+    private async Task ShowPluginModalAsync(PluginUiModal modal)
+    {
+        var list = new ListBox
+        {
+            ItemsSource = modal.Options.Select(o =>
+                o.IsSeparator
+                    ? $"── {o.Title} ──"
+                    : string.IsNullOrWhiteSpace(o.Subtitle) ? o.Title : $"{o.Title} — {o.Subtitle}").ToList(),
+            MaxHeight = 400
+        };
+
+        var panel = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = modal.Message, TextWrapping = TextWrapping.Wrap, IsVisible = !string.IsNullOrWhiteSpace(modal.Message) },
+                list
+            }
+        };
+
+        var dlg = new ContentDialog
+        {
+            Title = string.IsNullOrWhiteSpace(modal.Title) ? "Выбор" : modal.Title,
+            Content = panel,
+            PrimaryButtonText = "Выбрать",
+            CloseButtonText = "Закрыть"
+        };
+
+        var result = await dlg.ShowAsync(this);
+        if (result == ContentDialogResult.Primary && list.SelectedIndex >= 0 && list.SelectedIndex < modal.Options.Count)
+        {
+            var chosen = modal.Options[list.SelectedIndex];
+            if (!chosen.IsSeparator)
+            {
+                _pluginBridge.SelectModalItem(modal.ModalId, chosen.Index);
+                return;
+            }
+        }
+        _pluginBridge.DismissModal(modal.ModalId);
+    }
+
+    private async Task ShowUpdateDialogAsync(UpdateCheckResult result)
+    {
+        var rel = result.LatestRelease;
+        if (rel is null) return;
+
+        var status = new TextBlock { Text = $"Доступна версия v{rel.VersionName} (текущая v{result.CurrentVersion})", FontWeight = FontWeight.SemiBold };
+        var notes = new ScrollViewer
+        {
+            MaxHeight = 260,
+            Content = new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(rel.Body) ? "Исправления и улучшения производительности." : rel.Body,
+                TextWrapping = TextWrapping.Wrap
+            }
+        };
+        var progress = new ProgressBar { Minimum = 0, Maximum = 100, IsVisible = false };
+
+        var dlg = new ContentDialog
+        {
+            Title = $"Обновление Prism Desktop {rel.TagName}",
+            Content = new StackPanel { Spacing = 10, Children = { status, notes, progress } },
+            PrimaryButtonText = rel.InstallerDownloadUrl is not null ? "Скачать и установить" : "Открыть GitHub",
+            CloseButtonText = "Позже"
+        };
+
+        var answer = await dlg.ShowAsync(this);
+        if (answer != ContentDialogResult.Primary) return;
+
+        if (string.IsNullOrWhiteSpace(rel.InstallerDownloadUrl))
+        {
+            Process.Start(new ProcessStartInfo(rel.HtmlUrl) { UseShellExecute = true });
+            return;
+        }
+
+        ShowToast($"Загрузка {rel.InstallerName ?? "обновления"}...");
+        var path = await _c.Updater.DownloadUpdateAsync(rel);
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            Process.Start(new ProcessStartInfo(rel.HtmlUrl) { UseShellExecute = true });
+            return;
+        }
+
+        if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            ForceExit();
+        }
+        else
+        {
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+            }
+        }
+    }
+
+    private void OnGlobalKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            _titleSearchBox.Focus();
+            _titleSearchBox.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && _activePlayer is not null)
+        {
+            if (WindowState == WindowState.FullScreen)
+                SetFullscreen(false);
+            else
+                ClosePlayer();
+            e.Handled = true;
+        }
+    }
+
+    private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (!_forceClose && _c.SettingsRepo.CurrentSettings.MinimizeToTrayOnClose)
+        {
+            e.Cancel = true;
+            Hide();
+            return;
+        }
+        ClosePlayer();
+    }
+
+    public void RestoreFromTray()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    public void ForceExit()
+    {
+        _forceClose = true;
+        _statusTimer?.Stop();
+        ClosePlayer();
+        Close();
+    }
+}
