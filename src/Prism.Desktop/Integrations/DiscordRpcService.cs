@@ -73,9 +73,9 @@ public sealed class DiscordRpcService : IDisposable
         {
             ConnectedUser = null;
             UpdateStatus(L10n.T(
-                "Требуется Discord Application ID (создайте приложение «Prism» на discord.com/developers)",
-                "Потрібен Discord Application ID (створіть додаток «Prism» на discord.com/developers)",
-                "Discord Application ID required (create a 'Prism' app at discord.com/developers)"));
+                "Укажите свой Discord Application ID в настройках (создаётся за 15 сек на discord.com/developers)",
+                "Вкажіть свій Discord Application ID у налаштуваннях (створюється за 15 сек на discord.com/developers)",
+                "Set your Discord Application ID in Settings (create a free app at discord.com/developers)"));
             _ = Task.Run(DisconnectInternalAsync);
             return;
         }

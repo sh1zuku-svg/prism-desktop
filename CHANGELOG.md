@@ -1,5 +1,31 @@
 # Changelog
 
+## v1.3.1 — Desktop Movie Card Redesign, Smooth Animations & Discord Rich Presence Fix
+
+### English
+- **Desktop Movie / Series Card Redesign:**
+  - Top-aligned poster right beside the title with a compact 360px atmospheric backdrop header and smooth scrims.
+  - Added rich rating & metadata pills (`TMDB` with votes, `IMDb`, `KP`, year, age rating, runtime, release status, seasons/episodes, genre chips), an **About this title** info card (director/creators, country, release date, studio, budget, box office, original title), horizontal **Cast** portraits strip (click to search), and **Collection** carousel.
+- **Smoother UI Animations:**
+  - Added `CubicEaseOut` transitions across cards, buttons, image fade-in, player HUD, eased horizontal carousel scrolling (`‹` / `›`), and clean `CrossFade` page navigation.
+- **Cross-Platform Discord Rich Presence Fix (Windows & Linux):**
+  - Replaced placeholder client ID and legacy library with a native Discord IPC client supporting Windows Named Pipes and Linux Unix Domain Sockets (native, Flatpak, Snap) plus `Watching` activity type (`type: 3`), user-configurable `Discord Application ID` in Settings, clean movie/series title (never raw torrent names), TMDB poster cover, ratings & age rating, live duration progress bar, and TMDB link button.
+
+### Українська
+- **Оновлена картка фільму / серіалу для ПК:**
+  - Постер вирівняний по верхньому краю поруч із назвою, компактний фоновий банер 360px із плавним градієнтом.
+  - Додано бейджи `TMDB`, `IMDb`, `КП`, віковий рейтинг, тривалість, статус, жанри, блок **«Докладніше про тайтл»** (режисер, країна, дата виходу, студія, бюджет, збори), стрічку **акторів** і карусель **колекції**.
+- **Плавніші анімації інтерфейсу** (`CubicEaseOut`, плавний скрол каруселей, проявлення обкладинок і `CrossFade` переходів).
+- **Виправлено Discord Rich Presence (Windows і Linux):** нативний IPC-клієнт (включно з Flatpak/Snap), налаштовуваний `Discord Application ID` у налаштуваннях, статус `Watching`, чиста назва фільму, постер TMDB, оцінки, рейтинг, живий таймер тривалості та кнопка TMDB.
+
+### Русский
+- **Переработанная карточка фильма / сериала для ПК:**
+  - Обложка закреплена вверху рядом с заголовком, а фоновый баннер стал компактнее (360px с плавным градиентом) вместо растяжения на весь экран.
+  - Добавлены бейджи рейтингов (`TMDB` с голосами, `IMDb`, `КП`), возрастной рейтинг, длительность, статус, чипы жанров, блок **«Подробнее о тайтле»** (режиссёр/создатели, страна, дата выхода, студия, бюджет, сборы, оригинал), лента **актёров** (клик запускает поиск) и карусель **коллекции**.
+- **Более плавные и приятные анимации:** `CubicEaseOut` для карточек, кнопок, подгрузки обложек и HUD плеера, плавная прокрутка каруселей и `CrossFade` при смене страниц.
+- **Исправленный Discord Rich Presence (Windows и Linux):**
+  - Реализован прямой Discord IPC (Named Pipes на Windows + Unix-сокеты на Linux, включая Flatpak и Snap), настраиваемый **Discord Application ID** в настройках, статус **`Смотрит` (`Watching`)**, чистое название фильма (не торрент-файл), обложка TMDB, оценки, возрастной рейтинг и живая полоса прогресса с длительностью.
+
 ## v1.3.0 — Full RU/UK/EN Multilingual UI & Playback Smoothness Fix
 
 ### English

@@ -1173,7 +1173,7 @@ public sealed class SettingsView : UserControl
         {
             Text = s.DiscordApplicationId,
             Watermark = L10n.T("ID приложения Discord (17–20 цифр)", "ID додатка Discord (17–20 цифр)", "Discord Application ID (17–20 digits)"),
-            Width = 240
+            Width = 260
         };
         var discordPortalBtn = new Button { Content = L10n.T("Портал ↗", "Портал ↗", "Portal ↗") };
         ToolTip.SetTip(discordPortalBtn, "https://discord.com/developers/applications");
@@ -1250,7 +1250,7 @@ public sealed class SettingsView : UserControl
                 UiFactory.SettingRow(L10n.T("Медиа-клавиши Windows (SMTC)", "Медіа-клавіші Windows (SMTC)", "Windows media keys (SMTC)"), OperatingSystem.IsWindows() ? L10n.T("Управление паузой с клавиатуры и оверлея громкости Windows", "Керування паузою з клавіатури та оверлея гучності Windows", "Control playback from keyboard and Windows volume overlay") : L10n.T("Доступно только в Windows", "Доступно лише у Windows", "Available on Windows only"), smtcSw),
                 UiFactory.Divider(),
                 UiFactory.SettingRow("Discord Rich Presence", L10n.T("Обложка фильма, рейтинг, оценка и таймер просмотра в профиле Discord (Windows и Linux)", "Обкладинка фільму, рейтинг, оцінка та таймер перегляду в профілі Discord (Windows і Linux)", "Movie cover, ratings, age rating & live progress in Discord (Windows & Linux)"), rpcSw),
-                UiFactory.SettingRow(L10n.T("Discord Application ID", "Discord Application ID", "Discord Application ID"), L10n.T("Создайте бесплатное приложение «Prism» на Discord Developer Portal и вставьте ID", "Створіть безкоштовний додаток «Prism» на Discord Developer Portal та вставте ID", "Create a free 'Prism' app on Discord Developer Portal and paste its Application ID"), new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { discordAppIdBox, discordPortalBtn } }),
+                UiFactory.SettingRow(L10n.T("Discord Application ID", "Discord Application ID", "Discord Application ID"), L10n.T("Создайте своё приложение на Discord Developer Portal и вставьте Application ID", "Створіть власний додаток на Discord Developer Portal та вставте Application ID", "Create your own app on Discord Developer Portal and paste its Application ID"), new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { discordAppIdBox, discordPortalBtn } }),
                 discordStatusTxt,
                 UiFactory.Divider(),
                 UiFactory.SettingRow(L10n.T("Сворачивать в трей при закрытии", "Згортати в трей при закритті", "Minimize to tray on close"), L10n.T("Продолжать активные загрузки в фоне после нажатия ×", "Продовжувати активні завантаження у фоні після натискання ×", "Keep active downloads running in background after clicking ×"), traySw)
