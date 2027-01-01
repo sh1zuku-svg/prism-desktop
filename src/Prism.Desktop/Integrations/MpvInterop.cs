@@ -63,40 +63,77 @@ public static class MpvLibraryLocator
 
 internal static unsafe class MpvNative
 {
+    private static readonly object InitLock = new();
     private static IntPtr _libHandle = IntPtr.Zero;
+    private static bool _exportsLoaded;
+
+    private static delegate* unmanaged[Cdecl]<IntPtr> _mpvCreate;
+    private static delegate* unmanaged[Cdecl]<IntPtr, int> _mpvInitialize;
+    private static delegate* unmanaged[Cdecl]<IntPtr, void> _mpvTerminateDestroy;
+    private static delegate* unmanaged[Cdecl]<IntPtr, void> _mpvFree;
+    private static delegate* unmanaged[Cdecl]<IntPtr, byte*, byte*, int> _mpvSetOptionString;
+    private static delegate* unmanaged[Cdecl]<IntPtr, byte*, byte*, int> _mpvSetPropertyString;
+    private static delegate* unmanaged[Cdecl]<IntPtr, byte*, IntPtr> _mpvGetPropertyString;
+    private static delegate* unmanaged[Cdecl]<IntPtr, byte*, int, void*, int> _mpvGetProperty;
+    private static delegate* unmanaged[Cdecl]<IntPtr, byte**, int> _mpvCommand;
+    private static delegate* unmanaged[Cdecl]<IntPtr*, IntPtr, MpvRenderParam*, int> _mpvRenderContextCreate;
+    private static delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr, void> _mpvRenderContextSetUpdateCallback;
+    private static delegate* unmanaged[Cdecl]<IntPtr, ulong> _mpvRenderContextUpdate;
+    private static delegate* unmanaged[Cdecl]<IntPtr, MpvRenderParam*, int> _mpvRenderContextRender;
+    private static delegate* unmanaged[Cdecl]<IntPtr, void> _mpvRenderContextFree;
+
+    private const int MpvFormatFlag = 3;
+    private const int MpvFormatDouble = 5;
 
     public static bool EnsureLoaded()
     {
-        if (_libHandle != IntPtr.Zero) return true;
-        var path = MpvLibraryLocator.FindMpvDll();
-        if (path is not null && NativeLibrary.TryLoad(path, out _libHandle)) return true;
-
-        var fallbacks = OperatingSystem.IsWindows()
-            ? new[] { "libmpv-2.dll", "mpv-2.dll" }
-            : new[] { "libmpv.so.2", "libmpv.so", "libmpv.so.1" };
-        foreach (var fb in fallbacks)
+        if (_libHandle != IntPtr.Zero && _exportsLoaded) return true;
+        lock (InitLock)
         {
-            if (NativeLibrary.TryLoad(fb, out _libHandle)) return true;
+            if (_libHandle == IntPtr.Zero)
+            {
+                var path = MpvLibraryLocator.FindMpvDll();
+                if (path is null || !NativeLibrary.TryLoad(path, out _libHandle))
+                {
+                    var fallbacks = OperatingSystem.IsWindows()
+                        ? new[] { "libmpv-2.dll", "mpv-2.dll" }
+                        : new[] { "libmpv.so.2", "libmpv.so", "libmpv.so.1" };
+                    foreach (var fb in fallbacks)
+                    {
+                        if (NativeLibrary.TryLoad(fb, out _libHandle)) break;
+                    }
+                }
+            }
+            if (_libHandle == IntPtr.Zero) return false;
+            if (!_exportsLoaded)
+            {
+                _mpvCreate = (delegate* unmanaged[Cdecl]<IntPtr>)GetExportPtr("mpv_create");
+                _mpvInitialize = (delegate* unmanaged[Cdecl]<IntPtr, int>)GetExportPtr("mpv_initialize");
+                _mpvTerminateDestroy = (delegate* unmanaged[Cdecl]<IntPtr, void>)GetExportPtr("mpv_terminate_destroy");
+                _mpvFree = (delegate* unmanaged[Cdecl]<IntPtr, void>)GetExportPtr("mpv_free");
+                _mpvSetOptionString = (delegate* unmanaged[Cdecl]<IntPtr, byte*, byte*, int>)GetExportPtr("mpv_set_option_string");
+                _mpvSetPropertyString = (delegate* unmanaged[Cdecl]<IntPtr, byte*, byte*, int>)GetExportPtr("mpv_set_property_string");
+                _mpvGetPropertyString = (delegate* unmanaged[Cdecl]<IntPtr, byte*, IntPtr>)GetExportPtr("mpv_get_property_string");
+                NativeLibrary.TryGetExport(_libHandle, "mpv_get_property", out var getPropPtr);
+                _mpvGetProperty = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, void*, int>)getPropPtr;
+                _mpvCommand = (delegate* unmanaged[Cdecl]<IntPtr, byte**, int>)GetExportPtr("mpv_command");
+                _mpvRenderContextCreate = (delegate* unmanaged[Cdecl]<IntPtr*, IntPtr, MpvRenderParam*, int>)GetExportPtr("mpv_render_context_create");
+                _mpvRenderContextSetUpdateCallback = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr, void>)GetExportPtr("mpv_render_context_set_update_callback");
+                _mpvRenderContextUpdate = (delegate* unmanaged[Cdecl]<IntPtr, ulong>)GetExportPtr("mpv_render_context_update");
+                _mpvRenderContextRender = (delegate* unmanaged[Cdecl]<IntPtr, MpvRenderParam*, int>)GetExportPtr("mpv_render_context_render");
+                _mpvRenderContextFree = (delegate* unmanaged[Cdecl]<IntPtr, void>)GetExportPtr("mpv_render_context_free");
+                _exportsLoaded = true;
+            }
+            return true;
         }
-        return false;
     }
 
+    private static IntPtr GetExportPtr(string name) => NativeLibrary.GetExport(_libHandle, name);
+
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate IntPtr CreateFn();
+    internal delegate IntPtr GetProcAddressCallback(IntPtr ctx, byte* name);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate int InitializeFn(IntPtr ctx);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate void TerminateDestroyFn(IntPtr ctx);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate int SetOptionStringFn(IntPtr ctx, byte* name, byte* data);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate int SetPropertyStringFn(IntPtr ctx, byte* name, byte* data);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate IntPtr GetPropertyStringFn(IntPtr ctx, byte* name);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate int CommandFn(IntPtr ctx, byte** args);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate void FreeFn(IntPtr data);
+    internal delegate void RenderUpdateCallback(IntPtr ctx);
 
     // mpv render_gl API
     internal const int MpvRenderParamInvalid = 0;
@@ -128,71 +165,116 @@ internal static unsafe class MpvNative
         public int InternalFormat;
     }
 
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate IntPtr GetProcAddressCallback(IntPtr ctx, byte* name);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate void RenderUpdateCallback(IntPtr ctx);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate int RenderContextCreateFn(out IntPtr res, IntPtr mpv, MpvRenderParam* paramList);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate void RenderContextSetUpdateCallbackFn(IntPtr ctx, IntPtr callback, IntPtr callbackCtx);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate ulong RenderContextUpdateFn(IntPtr ctx);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate int RenderContextRenderFn(IntPtr ctx, MpvRenderParam* paramList);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    internal delegate void RenderContextFreeFn(IntPtr ctx);
-
-    private static T GetExport<T>(string name) where T : Delegate
+    public static IntPtr Create()
     {
         EnsureLoaded();
-        return Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(_libHandle, name));
+        return _mpvCreate();
     }
 
-    public static IntPtr Create() => GetExport<CreateFn>("mpv_create")();
-    public static int Initialize(IntPtr ctx) => GetExport<InitializeFn>("mpv_initialize")(ctx);
-    public static void TerminateDestroy(IntPtr ctx) => GetExport<TerminateDestroyFn>("mpv_terminate_destroy")(ctx);
-    public static void Free(IntPtr ptr) => GetExport<FreeFn>("mpv_free")(ptr);
+    public static int Initialize(IntPtr ctx) => _mpvInitialize(ctx);
+    public static void TerminateDestroy(IntPtr ctx) => _mpvTerminateDestroy(ctx);
+    public static void Free(IntPtr ptr) => _mpvFree(ptr);
 
-    public static int RenderContextCreate(out IntPtr res, IntPtr mpv, MpvRenderParam* paramList) =>
-        GetExport<RenderContextCreateFn>("mpv_render_context_create")(out res, mpv, paramList);
+    public static int RenderContextCreate(out IntPtr res, IntPtr mpv, MpvRenderParam* paramList)
+    {
+        IntPtr local = IntPtr.Zero;
+        var rc = _mpvRenderContextCreate(&local, mpv, paramList);
+        res = local;
+        return rc;
+    }
+
     public static void RenderContextSetUpdateCallback(IntPtr ctx, IntPtr callback, IntPtr callbackCtx) =>
-        GetExport<RenderContextSetUpdateCallbackFn>("mpv_render_context_set_update_callback")(ctx, callback, callbackCtx);
-    public static ulong RenderContextUpdate(IntPtr ctx) =>
-        GetExport<RenderContextUpdateFn>("mpv_render_context_update")(ctx);
-    public static int RenderContextRender(IntPtr ctx, MpvRenderParam* paramList) =>
-        GetExport<RenderContextRenderFn>("mpv_render_context_render")(ctx, paramList);
-    public static void RenderContextFree(IntPtr ctx) =>
-        GetExport<RenderContextFreeFn>("mpv_render_context_free")(ctx);
+        _mpvRenderContextSetUpdateCallback(ctx, callback, callbackCtx);
+
+    public static ulong RenderContextUpdate(IntPtr ctx) => _mpvRenderContextUpdate(ctx);
+    public static int RenderContextRender(IntPtr ctx, MpvRenderParam* paramList) => _mpvRenderContextRender(ctx, paramList);
+    public static void RenderContextFree(IntPtr ctx) => _mpvRenderContextFree(ctx);
+
+    private static int WithNullTerminatedUtf8(string s, Span<byte> stackBuf, out byte[]? rented, out int len)
+    {
+        var maxBytes = Encoding.UTF8.GetMaxByteCount(s.Length) + 1;
+        if (maxBytes <= stackBuf.Length)
+        {
+            len = Encoding.UTF8.GetBytes(s, stackBuf);
+            stackBuf[len] = 0;
+            rented = null;
+            return len;
+        }
+        rented = new byte[maxBytes];
+        len = Encoding.UTF8.GetBytes(s, rented);
+        rented[len] = 0;
+        return len;
+    }
 
     public static int SetOption(IntPtr ctx, string name, string value)
     {
-        var nBytes = Encoding.UTF8.GetBytes(name + "\0");
-        var vBytes = Encoding.UTF8.GetBytes(value + "\0");
-        fixed (byte* pn = nBytes)
-        fixed (byte* pv = vBytes)
-            return GetExport<SetOptionStringFn>("mpv_set_option_string")(ctx, pn, pv);
+        Span<byte> nStack = stackalloc byte[128];
+        Span<byte> vStack = stackalloc byte[256];
+        WithNullTerminatedUtf8(name, nStack, out var nHeap, out _);
+        WithNullTerminatedUtf8(value, vStack, out var vHeap, out _);
+        fixed (byte* pn = nHeap is null ? nStack : nHeap)
+        fixed (byte* pv = vHeap is null ? vStack : vHeap)
+            return _mpvSetOptionString(ctx, pn, pv);
     }
 
     public static int SetProperty(IntPtr ctx, string name, string value)
     {
-        var nBytes = Encoding.UTF8.GetBytes(name + "\0");
-        var vBytes = Encoding.UTF8.GetBytes(value + "\0");
-        fixed (byte* pn = nBytes)
-        fixed (byte* pv = vBytes)
-            return GetExport<SetPropertyStringFn>("mpv_set_property_string")(ctx, pn, pv);
+        Span<byte> nStack = stackalloc byte[128];
+        Span<byte> vStack = stackalloc byte[256];
+        WithNullTerminatedUtf8(name, nStack, out var nHeap, out _);
+        WithNullTerminatedUtf8(value, vStack, out var vHeap, out _);
+        fixed (byte* pn = nHeap is null ? nStack : nHeap)
+        fixed (byte* pv = vHeap is null ? vStack : vHeap)
+            return _mpvSetPropertyString(ctx, pn, pv);
     }
 
     public static string? GetProperty(IntPtr ctx, string name)
     {
-        var nBytes = Encoding.UTF8.GetBytes(name + "\0");
-        fixed (byte* pn = nBytes)
+        Span<byte> nStack = stackalloc byte[128];
+        WithNullTerminatedUtf8(name, nStack, out var nHeap, out _);
+        fixed (byte* pn = nHeap is null ? nStack : nHeap)
         {
-            var ptr = GetExport<GetPropertyStringFn>("mpv_get_property_string")(ctx, pn);
+            var ptr = _mpvGetPropertyString(ctx, pn);
             if (ptr == IntPtr.Zero) return null;
             try { return Marshal.PtrToStringUTF8(ptr); }
-            finally { Free(ptr); }
+            finally { _mpvFree(ptr); }
         }
+    }
+
+    public static double GetPropertyDouble(IntPtr ctx, string name, double fallback = 0)
+    {
+        if (_mpvGetProperty != null)
+        {
+            Span<byte> nStack = stackalloc byte[64];
+            WithNullTerminatedUtf8(name, nStack, out var nHeap, out _);
+            double val = fallback;
+            fixed (byte* pn = nHeap is null ? nStack : nHeap)
+            {
+                if (_mpvGetProperty(ctx, pn, MpvFormatDouble, &val) >= 0)
+                    return double.IsNaN(val) || double.IsInfinity(val) ? fallback : val;
+            }
+            return fallback;
+        }
+        return double.TryParse(GetProperty(ctx, name), NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : fallback;
+    }
+
+    public static bool GetPropertyFlag(IntPtr ctx, string name, bool fallback = false)
+    {
+        if (_mpvGetProperty != null)
+        {
+            Span<byte> nStack = stackalloc byte[64];
+            WithNullTerminatedUtf8(name, nStack, out var nHeap, out _);
+            int val = fallback ? 1 : 0;
+            fixed (byte* pn = nHeap is null ? nStack : nHeap)
+            {
+                if (_mpvGetProperty(ctx, pn, MpvFormatFlag, &val) >= 0)
+                    return val != 0;
+            }
+            return fallback;
+        }
+        return GetProperty(ctx, name) == "yes";
     }
 
     public static int Command(IntPtr ctx, params string[] args)
@@ -208,7 +290,7 @@ internal static unsafe class MpvNative
                 ptrs[i] = (byte*)handles[i].AddrOfPinnedObject();
             }
             ptrs[utf8.Length] = null;
-            return GetExport<CommandFn>("mpv_command")(ctx, ptrs);
+            return _mpvCommand(ctx, ptrs);
         }
         finally
         {
@@ -221,7 +303,8 @@ public sealed unsafe class MpvEngine : IDisposable
 {
     private IntPtr _ctx = IntPtr.Zero;
     private IntPtr _renderCtx = IntPtr.Zero;
-    private readonly object _lock = new();
+    private readonly ReaderWriterLockSlim _rwLock = new(LockRecursionPolicy.NoRecursion);
+    private readonly object _renderLock = new();
 
     private MpvNative.GetProcAddressCallback? _procDelegate;
     private MpvNative.RenderUpdateCallback? _updateDelegate;
@@ -240,7 +323,8 @@ public sealed unsafe class MpvEngine : IDisposable
 
     private bool InitializeCore(IntPtr windowHandle, bool useOpenGl, bool hardwareDecoding)
     {
-        lock (_lock)
+        _rwLock.EnterWriteLock();
+        try
         {
             if (_ctx != IntPtr.Zero) return true;
             if (!MpvNative.EnsureLoaded()) return false;
@@ -261,6 +345,8 @@ public sealed unsafe class MpvEngine : IDisposable
                 }
 
                 MpvNative.SetOption(_ctx, "hwdec", hardwareDecoding ? "auto-safe" : "no");
+                MpvNative.SetOption(_ctx, "framedrop", "vo");
+                MpvNative.SetOption(_ctx, "hr-seek", "yes");
                 MpvNative.SetOption(_ctx, "keep-open", "yes");
                 MpvNative.SetOption(_ctx, "idle", "yes");
                 MpvNative.SetOption(_ctx, "osc", "no");
@@ -272,9 +358,14 @@ public sealed unsafe class MpvEngine : IDisposable
                 MpvNative.SetOption(_ctx, "cursor-autohide", "no");
                 MpvNative.SetOption(_ctx, "sub-auto", "fuzzy");
                 MpvNative.SetOption(_ctx, "cache", "yes");
-                MpvNative.SetOption(_ctx, "demuxer-max-bytes", "150M");
-                MpvNative.SetOption(_ctx, "demuxer-readahead-secs", "25");
+                MpvNative.SetOption(_ctx, "cache-secs", "60");
+                MpvNative.SetOption(_ctx, "cache-pause-initial", "yes");
+                MpvNative.SetOption(_ctx, "cache-pause-wait", "1");
+                MpvNative.SetOption(_ctx, "demuxer-max-bytes", "256M");
+                MpvNative.SetOption(_ctx, "demuxer-max-back-bytes", "64M");
+                MpvNative.SetOption(_ctx, "demuxer-readahead-secs", "45");
                 MpvNative.SetOption(_ctx, "network-timeout", "20");
+                MpvNative.SetOption(_ctx, "stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5");
 
                 if (MpvNative.Initialize(_ctx) < 0)
                 {
@@ -294,13 +385,18 @@ public sealed unsafe class MpvEngine : IDisposable
                 return false;
             }
         }
+        finally
+        {
+            _rwLock.ExitWriteLock();
+        }
     }
 
     public bool CreateRenderContext(Func<string, IntPtr> getProcAddress, Action onFrameAvailable)
     {
-        lock (_lock)
+        lock (_renderLock)
         {
-            if (_ctx == IntPtr.Zero) return false;
+            var ctx = _ctx;
+            if (ctx == IntPtr.Zero) return false;
             if (_renderCtx != IntPtr.Zero) return true;
 
             try
@@ -326,7 +422,7 @@ public sealed unsafe class MpvEngine : IDisposable
                     prms[1] = new MpvNative.MpvRenderParam { Type = MpvNative.MpvRenderParamOpenglInitParams, Data = (IntPtr)(&initParams) };
                     prms[2] = new MpvNative.MpvRenderParam { Type = MpvNative.MpvRenderParamInvalid, Data = IntPtr.Zero };
 
-                    var err = MpvNative.RenderContextCreate(out _renderCtx, _ctx, prms);
+                    var err = MpvNative.RenderContextCreate(out _renderCtx, ctx, prms);
                     if (err < 0 || _renderCtx == IntPtr.Zero)
                     {
                         _renderCtx = IntPtr.Zero;
@@ -350,25 +446,29 @@ public sealed unsafe class MpvEngine : IDisposable
 
     public void RenderToFbo(int fbo, int width, int height)
     {
-        var rctx = _renderCtx;
-        if (rctx == IntPtr.Zero || width <= 0 || height <= 0) return;
-        try
+        if (width <= 0 || height <= 0) return;
+        lock (_renderLock)
         {
-            MpvNative.RenderContextUpdate(rctx);
-            var fboParam = new MpvNative.MpvOpenGlFbo { Fbo = fbo, W = width, H = height, InternalFormat = 0 };
-            int flipY = 1;
-            var prms = stackalloc MpvNative.MpvRenderParam[3];
-            prms[0] = new MpvNative.MpvRenderParam { Type = MpvNative.MpvRenderParamOpenglFbo, Data = (IntPtr)(&fboParam) };
-            prms[1] = new MpvNative.MpvRenderParam { Type = MpvNative.MpvRenderParamFlipY, Data = (IntPtr)(&flipY) };
-            prms[2] = new MpvNative.MpvRenderParam { Type = MpvNative.MpvRenderParamInvalid, Data = IntPtr.Zero };
-            MpvNative.RenderContextRender(rctx, prms);
+            var rctx = _renderCtx;
+            if (rctx == IntPtr.Zero) return;
+            try
+            {
+                MpvNative.RenderContextUpdate(rctx);
+                var fboParam = new MpvNative.MpvOpenGlFbo { Fbo = fbo, W = width, H = height, InternalFormat = 0 };
+                int flipY = 1;
+                var prms = stackalloc MpvNative.MpvRenderParam[3];
+                prms[0] = new MpvNative.MpvRenderParam { Type = MpvNative.MpvRenderParamOpenglFbo, Data = (IntPtr)(&fboParam) };
+                prms[1] = new MpvNative.MpvRenderParam { Type = MpvNative.MpvRenderParamFlipY, Data = (IntPtr)(&flipY) };
+                prms[2] = new MpvNative.MpvRenderParam { Type = MpvNative.MpvRenderParamInvalid, Data = IntPtr.Zero };
+                MpvNative.RenderContextRender(rctx, prms);
+            }
+            catch { /* ignore transient teardown */ }
         }
-        catch { /* ignore transient teardown */ }
     }
 
     public void DestroyRenderContext()
     {
-        lock (_lock)
+        lock (_renderLock)
         {
             if (_renderCtx != IntPtr.Zero)
             {
@@ -383,74 +483,91 @@ public sealed unsafe class MpvEngine : IDisposable
 
     public void LoadFile(string url)
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx == IntPtr.Zero) return;
             MpvNative.Command(_ctx, "loadfile", url, "replace");
             MpvNative.SetProperty(_ctx, "pause", "no");
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void SetPaused(bool paused)
     {
-        lock (_lock) { if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "pause", paused ? "yes" : "no"); }
+        _rwLock.EnterReadLock();
+        try { if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "pause", paused ? "yes" : "no"); }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void TogglePause()
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx == IntPtr.Zero) return;
-            var cur = MpvNative.GetProperty(_ctx, "pause") == "yes";
+            var cur = MpvNative.GetPropertyFlag(_ctx, "pause");
             MpvNative.SetProperty(_ctx, "pause", cur ? "no" : "yes");
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void SeekRelative(double seconds)
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx == IntPtr.Zero) return;
             MpvNative.Command(_ctx, "seek", seconds.ToString("0.###", CultureInfo.InvariantCulture), "relative");
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void SeekAbsolute(double seconds)
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx == IntPtr.Zero) return;
             MpvNative.Command(_ctx, "seek", Math.Max(0, seconds).ToString("0.###", CultureInfo.InvariantCulture), "absolute");
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void SetSpeed(double speed)
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "speed", speed.ToString("0.00", CultureInfo.InvariantCulture));
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void SetVolume(int vol0To100)
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "volume", Math.Clamp(vol0To100, 0, 100).ToString(CultureInfo.InvariantCulture));
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void SetMute(bool muted)
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "mute", muted ? "yes" : "no");
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void SetAudioBoostDb(float boostDb)
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx == IntPtr.Zero) return;
             if (boostDb <= 0.1f)
@@ -463,11 +580,13 @@ public sealed unsafe class MpvEngine : IDisposable
                 MpvNative.SetProperty(_ctx, "af", $"lavfi=[volume={dbStr}dB:precision=float,alimiter=limit=0.92]");
             }
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void SetPictureValues(int brightness, int contrast, int saturation, int gamma)
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx == IntPtr.Zero) return;
             MpvNative.SetProperty(_ctx, "brightness", Math.Clamp(brightness, -50, 50).ToString(CultureInfo.InvariantCulture));
@@ -475,11 +594,13 @@ public sealed unsafe class MpvEngine : IDisposable
             MpvNative.SetProperty(_ctx, "saturation", Math.Clamp(saturation, -50, 50).ToString(CultureInfo.InvariantCulture));
             MpvNative.SetProperty(_ctx, "gamma", Math.Clamp(gamma, -50, 50).ToString(CultureInfo.InvariantCulture));
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void SetAspectMode(int mode)
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx == IntPtr.Zero) return;
             switch (mode % 4)
@@ -505,57 +626,71 @@ public sealed unsafe class MpvEngine : IDisposable
                     break;
             }
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void SetAudioTrack(int id)
     {
-        lock (_lock) { if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "aid", id.ToString(CultureInfo.InvariantCulture)); }
+        _rwLock.EnterReadLock();
+        try { if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "aid", id.ToString(CultureInfo.InvariantCulture)); }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void SetSubtitleTrack(int id)
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx == IntPtr.Zero) return;
             MpvNative.SetProperty(_ctx, "sid", id <= 0 ? "no" : id.ToString(CultureInfo.InvariantCulture));
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void AddExternalSubtitle(string filePath)
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx != IntPtr.Zero) MpvNative.Command(_ctx, "sub-add", filePath, "select");
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void SetAudioDelay(double seconds)
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "audio-delay", seconds.ToString("0.###", CultureInfo.InvariantCulture));
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void SetSubtitleDelay(double seconds)
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "sub-delay", seconds.ToString("0.###", CultureInfo.InvariantCulture));
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void SetSubtitleScale(double scale)
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx != IntPtr.Zero) MpvNative.SetProperty(_ctx, "sub-scale", Math.Clamp(scale, 0.5, 2.5).ToString("0.00", CultureInfo.InvariantCulture));
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public bool TakeScreenshot(string outputPath)
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx == IntPtr.Zero) return false;
             try
@@ -568,25 +703,29 @@ public sealed unsafe class MpvEngine : IDisposable
                 return false;
             }
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public (double PositionSec, double DurationSec, bool Paused, bool Buffering, bool EofReached) ReadState()
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx == IntPtr.Zero) return (0, 0, true, false, false);
-            double.TryParse(MpvNative.GetProperty(_ctx, "time-pos"), NumberStyles.Any, CultureInfo.InvariantCulture, out var pos);
-            double.TryParse(MpvNative.GetProperty(_ctx, "duration"), NumberStyles.Any, CultureInfo.InvariantCulture, out var dur);
-            var paused = MpvNative.GetProperty(_ctx, "pause") == "yes";
-            var buffering = MpvNative.GetProperty(_ctx, "paused-for-cache") == "yes";
-            var eof = MpvNative.GetProperty(_ctx, "eof-reached") == "yes";
+            var pos = MpvNative.GetPropertyDouble(_ctx, "time-pos");
+            var dur = MpvNative.GetPropertyDouble(_ctx, "duration");
+            var paused = MpvNative.GetPropertyFlag(_ctx, "pause");
+            var buffering = MpvNative.GetPropertyFlag(_ctx, "paused-for-cache");
+            var eof = MpvNative.GetPropertyFlag(_ctx, "eof-reached");
             return (pos, dur, paused, buffering, eof);
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public IReadOnlyList<MpvTrackInfo> GetTracks()
     {
-        lock (_lock)
+        _rwLock.EnterReadLock();
+        try
         {
             if (_ctx == IntPtr.Zero) return Array.Empty<MpvTrackInfo>();
             var json = MpvNative.GetProperty(_ctx, "track-list");
@@ -609,12 +748,14 @@ public sealed unsafe class MpvEngine : IDisposable
             }
             return list;
         }
+        finally { _rwLock.ExitReadLock(); }
     }
 
     public void Dispose()
     {
         DestroyRenderContext();
-        lock (_lock)
+        _rwLock.EnterWriteLock();
+        try
         {
             if (_ctx != IntPtr.Zero)
             {
@@ -622,6 +763,11 @@ public sealed unsafe class MpvEngine : IDisposable
                 _ctx = IntPtr.Zero;
             }
         }
+        finally
+        {
+            _rwLock.ExitWriteLock();
+        }
+        _rwLock.Dispose();
     }
 }
 
@@ -634,6 +780,7 @@ public sealed class MpvOpenGlHost : OpenGlControlBase
     private MpvEngine? _engine;
     private bool _hwDecoding = true;
     private bool _renderCtxCreated;
+    private int _frameQueued;
 
     public event Action<bool>? Ready;
 
@@ -658,14 +805,26 @@ public sealed class MpvOpenGlHost : OpenGlControlBase
             return;
         }
 
+        _frameQueued = 0;
         _renderCtxCreated = _engine.CreateRenderContext(
             gl.GetProcAddress,
-            () => Dispatcher.UIThread.Post(RequestNextFrameRendering, DispatcherPriority.Render));
+            () =>
+            {
+                if (Interlocked.Exchange(ref _frameQueued, 1) == 0)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        Volatile.Write(ref _frameQueued, 0);
+                        RequestNextFrameRendering();
+                    }, DispatcherPriority.Render);
+                }
+            });
         Ready?.Invoke(_renderCtxCreated);
     }
 
     protected override void OnOpenGlRender(GlInterface gl, int fb)
     {
+        Volatile.Write(ref _frameQueued, 0);
         if (!_renderCtxCreated || _engine is null) return;
         var scaling = VisualRoot?.RenderScaling ?? 1.0;
         var w = Math.Max(1, (int)(Bounds.Width * scaling));
@@ -676,6 +835,7 @@ public sealed class MpvOpenGlHost : OpenGlControlBase
     protected override void OnOpenGlDeinit(GlInterface gl)
     {
         _renderCtxCreated = false;
+        Volatile.Write(ref _frameQueued, 0);
         _engine?.DestroyRenderContext();
         base.OnOpenGlDeinit(gl);
     }

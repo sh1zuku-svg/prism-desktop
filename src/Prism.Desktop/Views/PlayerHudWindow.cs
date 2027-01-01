@@ -39,6 +39,12 @@ public sealed class PlayerHudContent : UserControl
     private const string PathVolumeMute = "M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z";
     private const string PathFullscreen = "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z";
     private const string PathFullscreenExit = "M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z";
+    private static readonly StreamGeometry GeomPlay = StreamGeometry.Parse(PathPlay);
+    private static readonly StreamGeometry GeomPause = StreamGeometry.Parse(PathPause);
+    private static readonly StreamGeometry GeomFullscreen = StreamGeometry.Parse(PathFullscreen);
+    private static readonly StreamGeometry GeomFullscreenExit = StreamGeometry.Parse(PathFullscreenExit);
+    private static readonly StreamGeometry GeomVolumeHigh = StreamGeometry.Parse(PathVolumeHigh);
+    private static readonly StreamGeometry GeomVolumeMute = StreamGeometry.Parse(PathVolumeMute);
     private const string PathPlaylist = "M3 10h11v2H3v-2zm0-4h11v2H3V6zm0 8h7v2H3v-2zm13-1v8l6-4-6-4z";
     private const string PathAudio = "M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z";
     private const string PathSubtitles = "M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z";
@@ -106,6 +112,12 @@ public sealed class PlayerHudContent : UserControl
     private bool _isDraggingSeek;
     private bool _updatingFromTick;
     private bool _isModalOpen;
+    private bool? _appliedPaused;
+    private bool? _appliedFullscreen;
+    private bool _isPausedState;
+    private double _lastRenderedPos = -1;
+    private double _lastRenderedDur = -1;
+    private string _lastStatsStr = "";
 
     private int _picBrightness;
     private int _picContrast;
@@ -113,7 +125,9 @@ public sealed class PlayerHudContent : UserControl
     private int _picGamma;
 
     public bool IsDraggingSeek => _isDraggingSeek;
+    public bool IsHudVisible => _hudVisible || _isModalOpen || _countdownCard.IsVisible;
 
+    public event Action? HudWoken;
     public event Action? ClosePlayerRequested;
     public event Action? PlayPauseRequested;
     public event Action<double>? SeekRelativeRequested;
@@ -580,7 +594,7 @@ public sealed class PlayerHudContent : UserControl
         _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.4) };
         _autoHideTimer.Tick += (_, _) =>
         {
-            if (!_isDraggingSeek && !_isModalOpen)
+            if (!_isDraggingSeek && !_isModalOpen && !_isPausedState)
                 SetHudVisible(false);
             _autoHideTimer.Stop();
         };
@@ -633,35 +647,18 @@ public sealed class PlayerHudContent : UserControl
 
     public void UpdatePlaybackState(double pos, double dur, bool paused, bool buffering, long seekCooldownUntilMs, TorrServerLiveStats? stats, bool fullscreen)
     {
-        _playPauseIcon.Data = StreamGeometry.Parse(paused ? PathPlay : PathPause);
-        _fsIcon.Data = StreamGeometry.Parse(fullscreen ? PathFullscreenExit : PathFullscreen);
-        ToolTip.SetTip(_fsBtn, fullscreen
-            ? L10n.T("Выйти из полного экрана (F)", "Вийти з повного екрана (F)", "Exit fullscreen (F)")
-            : L10n.T("Полный экран (F)", "Повний екран (F)", "Fullscreen (F)"));
+        var wasPaused = _isPausedState;
+        _isPausedState = paused;
 
-        if (dur > 0)
-        {
-            _updatingFromTick = true;
-            try
-            {
-                _seekSlider.Maximum = dur;
-                if (!_isDraggingSeek && Environment.TickCount64 > seekCooldownUntilMs)
-                {
-                    _seekSlider.Value = Math.Clamp(pos, 0, dur);
-                    _posTxt.Text = Fmt(pos);
-                }
-                _durTxt.Text = Fmt(dur);
-            }
-            finally
-            {
-                _updatingFromTick = false;
-            }
-        }
+        if (paused && !wasPaused && !_isLocked)
+            WakeHud();
+
+        if (_bufferingCenter.IsVisible != buffering)
+            _bufferingCenter.IsVisible = buffering;
 
         var perSec = L10n.T("/с", "/с", "/s");
         var peersLbl = L10n.Current.TorrentPeers;
 
-        _bufferingCenter.IsVisible = buffering;
         if (buffering)
         {
             if (stats is not null)
@@ -685,12 +682,61 @@ public sealed class PlayerHudContent : UserControl
             }
         }
 
-        if (stats is not null && (stats.DownloadSpeedBytesPerSec > 0 || stats.ActivePeers > 0))
-            _statsCenterTxt.Text = $" • {TorrentTitleParser.FormatBytes(stats.DownloadSpeedBytesPerSec)}{perSec} • {peersLbl} {stats.ActivePeers}/{stats.TotalPeers}";
-        else
-            _statsCenterTxt.Text = "";
+        // Skip updating faded-out HUD controls so we don't trigger DWM / Skia compositor repaints every 450ms during smooth playback.
+        if (!_hudVisible || _isLocked)
+            return;
 
-        if (paused && !_isLocked) WakeHud();
+        if (_appliedPaused != paused)
+        {
+            _appliedPaused = paused;
+            _playPauseIcon.Data = paused ? GeomPlay : GeomPause;
+        }
+
+        if (_appliedFullscreen != fullscreen)
+        {
+            _appliedFullscreen = fullscreen;
+            _fsIcon.Data = fullscreen ? GeomFullscreenExit : GeomFullscreen;
+            ToolTip.SetTip(_fsBtn, fullscreen
+                ? L10n.T("Выйти из полного экрана (F)", "Вийти з повного екрана (F)", "Exit fullscreen (F)")
+                : L10n.T("Полный экран (F)", "Повний екран (F)", "Fullscreen (F)"));
+        }
+
+        if (dur > 0)
+        {
+            _updatingFromTick = true;
+            try
+            {
+                if (Math.Abs(_lastRenderedDur - dur) > 0.25)
+                {
+                    _lastRenderedDur = dur;
+                    _seekSlider.Maximum = dur;
+                    _durTxt.Text = Fmt(dur);
+                }
+                if (!_isDraggingSeek && Environment.TickCount64 > seekCooldownUntilMs)
+                {
+                    var clamped = Math.Clamp(pos, 0, dur);
+                    if (Math.Abs(_lastRenderedPos - clamped) >= 0.25)
+                    {
+                        _lastRenderedPos = clamped;
+                        _seekSlider.Value = clamped;
+                        _posTxt.Text = Fmt(clamped);
+                    }
+                }
+            }
+            finally
+            {
+                _updatingFromTick = false;
+            }
+        }
+
+        var nextStats = stats is not null && (stats.DownloadSpeedBytesPerSec > 0 || stats.ActivePeers > 0)
+            ? $" • {TorrentTitleParser.FormatBytes(stats.DownloadSpeedBytesPerSec)}{perSec} • {peersLbl} {stats.ActivePeers}/{stats.TotalPeers}"
+            : "";
+        if (!string.Equals(_lastStatsStr, nextStats, StringComparison.Ordinal))
+        {
+            _lastStatsStr = nextStats;
+            _statsCenterTxt.Text = nextStats;
+        }
     }
 
     public void UpdateEffectLabels(double speed, float boostDb, int aspectMode)
@@ -703,7 +749,7 @@ public sealed class PlayerHudContent : UserControl
     {
         _volumeSlider.Value = Math.Clamp(vol, 0, 100);
         _volPctTxt.Text = $"{(int)_volumeSlider.Value}%";
-        _muteIcon.Data = StreamGeometry.Parse(muted || vol == 0 ? PathVolumeMute : PathVolumeHigh);
+        _muteIcon.Data = muted || vol == 0 ? GeomVolumeMute : GeomVolumeHigh;
     }
 
     public void ShowFeedback(string text)
@@ -718,9 +764,11 @@ public sealed class PlayerHudContent : UserControl
 
     public void WakeHud()
     {
-        if (!_hudVisible) SetHudVisible(true);
+        var becameVisible = !_hudVisible;
+        if (becameVisible) SetHudVisible(true);
         _autoHideTimer.Stop();
-        _autoHideTimer.Start();
+        if (!_isPausedState) _autoHideTimer.Start();
+        if (becameVisible) HudWoken?.Invoke();
     }
 
     private void SetHudVisible(bool visible)

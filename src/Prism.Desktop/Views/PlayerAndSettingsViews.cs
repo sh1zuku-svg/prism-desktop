@@ -61,6 +61,13 @@ public sealed class PlayerView : UserControl, IDisposable
     private int _tickCount;
     private bool _tickBusy;
     private bool _disposed;
+    private double _lastPos;
+    private double _lastDur;
+    private bool _lastPaused = true;
+    private bool _lastBuffering;
+    private TorrServerLiveStats? _lastStats;
+    private PixelPoint? _lastHudTopLeft;
+    private Size _lastHudSize;
 
     public PlayerView(
         PrismContainer container,
@@ -326,6 +333,7 @@ public sealed class PlayerView : UserControl, IDisposable
         };
         hud.OpenExternalRequested += exe => LaunchExternal(exe);
         hud.ForwardKeyDown += ke => OnPlayerKeyDown(this, ke);
+        hud.HudWoken += () => hud.UpdatePlaybackState(_lastPos, _lastDur, _lastPaused, _lastBuffering, _seekCooldownUntilMs, _lastStats, _isFullscreen);
 
         var cur = CurrentItem();
         var epLabel = cur.Season > 0 && cur.Episode > 0 ? $"S{cur.Season:00}E{cur.Episode:00}" : "";
@@ -358,7 +366,7 @@ public sealed class PlayerView : UserControl, IDisposable
 
         _ownerWindow.PositionChanged += OnOwnerBoundsChanged;
         _ownerWindow.PropertyChanged += OnOwnerPropertyChanged;
-        LayoutUpdated += OnStageLayoutUpdated;
+        PropertyChanged += OnSelfPropertyChanged;
 
         SyncHudBounds();
         _hudWindow.Show(_ownerWindow);
@@ -373,7 +381,11 @@ public sealed class PlayerView : UserControl, IDisposable
             SyncHudBounds();
     }
 
-    private void OnStageLayoutUpdated(object? sender, EventArgs e) => SyncHudBounds();
+    private void OnSelfPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == BoundsProperty)
+            SyncHudBounds();
+    }
 
     private void SyncHudBounds()
     {
@@ -381,6 +393,7 @@ public sealed class PlayerView : UserControl, IDisposable
         if (!_ownerWindow.IsVisible || _ownerWindow.WindowState == WindowState.Minimized || Bounds.Width < 20 || Bounds.Height < 20)
         {
             if (_hudWindow.IsVisible) _hudWindow.Hide();
+            _lastHudTopLeft = null;
             return;
         }
 
@@ -388,16 +401,23 @@ public sealed class PlayerView : UserControl, IDisposable
         {
             var topLeft = this.PointToScreen(new Point(0, 0));
             if (!_hudWindow.IsVisible) _hudWindow.Show(_ownerWindow);
-            if (_hudWindow.Position != topLeft) _hudWindow.Position = topLeft;
-            if (Math.Abs(_hudWindow.Width - Bounds.Width) > 0.5) _hudWindow.Width = Bounds.Width;
-            if (Math.Abs(_hudWindow.Height - Bounds.Height) > 0.5) _hudWindow.Height = Bounds.Height;
+            if (_lastHudTopLeft != topLeft && _hudWindow.Position != topLeft)
+            {
+                _hudWindow.Position = topLeft;
+                _lastHudTopLeft = topLeft;
+            }
+            if (Math.Abs(_lastHudSize.Width - Bounds.Width) > 0.5 || Math.Abs(_hudWindow.Width - Bounds.Width) > 0.5)
+                _hudWindow.Width = Bounds.Width;
+            if (Math.Abs(_lastHudSize.Height - Bounds.Height) > 0.5 || Math.Abs(_hudWindow.Height - Bounds.Height) > 0.5)
+                _hudWindow.Height = Bounds.Height;
+            _lastHudSize = Bounds.Size;
         }
         catch { /* ignore during teardown */ }
     }
 
     private void DestroyHudOverlay()
     {
-        LayoutUpdated -= OnStageLayoutUpdated;
+        PropertyChanged -= OnSelfPropertyChanged;
         if (_ownerWindow is not null)
         {
             _ownerWindow.PositionChanged -= OnOwnerBoundsChanged;
@@ -441,6 +461,10 @@ public sealed class PlayerView : UserControl, IDisposable
         var cur = CurrentItem();
         _activeUrl = cur.StreamUrl;
         _activeTitle = cur.Title;
+        _lastPos = 0;
+        _lastDur = 0;
+        _lastBuffering = true;
+        _lastStats = null;
         _autoAdvanced = false;
         _nextCountdownSec = null;
         _countdownTimer.Stop();
@@ -485,7 +509,8 @@ public sealed class PlayerView : UserControl, IDisposable
     {
         var list = _queue.Items;
         if (list is null || newIndex < 0 || newIndex >= list.Count) return;
-        SaveCurrentTimeline();
+        if (_lastDur > 0) SaveCurrentTimeline(_lastPos, _lastDur);
+        else SaveCurrentTimeline();
         _queue = _queue with { CurrentIndex = newIndex };
         LoadCurrentEpisode();
     }
@@ -500,18 +525,30 @@ public sealed class PlayerView : UserControl, IDisposable
             if (_disposed) return;
 
             var (pos, dur, paused, buffering, eof) = state;
-            TorrServerLiveStats? stats = null;
+            var isBuffering = buffering || dur <= 0;
+            var hudVisible = _hud?.IsHudVisible ?? false;
 
             _tickCount++;
             if (_tickCount % 10 == 0 && dur > 0) SaveCurrentTimeline(pos, dur);
 
-            if (!string.IsNullOrWhiteSpace(_queue.TorrHash) && (buffering || dur <= 0 || _tickCount % 4 == 0))
+            // Avoid polling TorrServer HTTP JSON repeatedly when HUD is hidden and playback is smooth.
+            if (!string.IsNullOrWhiteSpace(_queue.TorrHash) && (isBuffering || (hudVisible && _tickCount % 6 == 0)))
             {
-                stats = await _container.TorrServer.GetLiveStatsAsync(_queue.TorrHash);
+                _lastStats = await _container.TorrServer.GetLiveStatsAsync(_queue.TorrHash);
             }
 
             if (_disposed) return;
-            _hud?.UpdatePlaybackState(pos, dur, paused, buffering || dur <= 0, _seekCooldownUntilMs, stats, _isFullscreen);
+
+            var stateChanged = paused != _lastPaused || isBuffering != _lastBuffering;
+            _lastPos = pos;
+            _lastDur = dur;
+            _lastPaused = paused;
+            _lastBuffering = isBuffering;
+
+            if (hudVisible || isBuffering || stateChanged)
+            {
+                _hud?.UpdatePlaybackState(pos, dur, paused, isBuffering, _seekCooldownUntilMs, _lastStats, _isFullscreen);
+            }
 
             if (eof && !_autoAdvanced && _container.SettingsRepo.CurrentSettings.AutoPlayNextEpisode &&
                 _queue.Items is not null && _queue.CurrentIndex + 1 < _queue.Items.Count)

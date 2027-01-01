@@ -423,11 +423,16 @@ public sealed class MainWindow : AppWindow
         }
     }
 
+    private static readonly SolidColorBrush TorrOkBrush = new(Color.Parse("#34D399"));
+    private static readonly SolidColorBrush TorrErrBrush = new(Color.Parse("#F87171"));
+
     private async Task RefreshTorrStatusAsync()
     {
+        if (_activePlayer is not null) return;
         var status = await _c.TorrServer.CheckStatusAsync();
+        if (_activePlayer is not null) return;
         var ok = status.Connected;
-        _torrDot.Background = new SolidColorBrush(Color.Parse(ok ? "#34D399" : "#F87171"));
+        _torrDot.Background = ok ? TorrOkBrush : TorrErrBrush;
         var mode = _c.SettingsRepo.CurrentSettings.UseEmbeddedTorrServer
             ? Prism.Core.I18n.L10n.T("Локальный", "Локальний", "Local")
             : Prism.Core.I18n.L10n.T("Внешний", "Зовнішній", "External");
