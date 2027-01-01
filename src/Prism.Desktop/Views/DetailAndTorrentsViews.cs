@@ -24,8 +24,9 @@ public sealed class DetailView : UserControl
     private readonly Action<MediaItem> _onOpenTorrents;
     private readonly Action<string, string, PlaybackQueueContext> _onPlay;
     private readonly Action _onOpenDownloads;
+    private readonly Action<string>? _onSearchPerson;
 
-    private readonly StackPanel _body = new() { Spacing = 18, Margin = new Thickness(24, 16, 24, 36) };
+    private readonly StackPanel _body = new() { Spacing = 18, Margin = new Thickness(24, 10, 24, 36) };
     private readonly ProgressBar _loading = new() { IsIndeterminate = true, Height = 4 };
     private MediaDetail? _detail;
     private int _selectedSeason = 1;
@@ -46,7 +47,8 @@ public sealed class DetailView : UserControl
         Action<MediaItem> onOpenDetail,
         Action<MediaItem> onOpenTorrents,
         Action<string, string, PlaybackQueueContext> onPlay,
-        Action onOpenDownloads)
+        Action onOpenDownloads,
+        Action<string>? onSearchPerson = null)
     {
         _container = container;
         _images = images;
@@ -58,15 +60,17 @@ public sealed class DetailView : UserControl
         _onOpenTorrents = onOpenTorrents;
         _onPlay = onPlay;
         _onOpenDownloads = onOpenDownloads;
+        _onSearchPerson = onSearchPerson;
 
-        var backBtn = new Button { Content = $"← {Prism.Core.I18n.L10n.Current.Back}", Margin = new Thickness(24, 14, 0, 0) };
+        var backBtn = new Button { Content = $"← {Prism.Core.I18n.L10n.Current.Back}", Margin = new Thickness(24, 12, 0, 0) };
         backBtn.Click += (_, _) => _onBack();
 
         Content = new ScrollViewer
         {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Content = new StackPanel
             {
-                Spacing = 8,
+                Spacing = 6,
                 Children = { backBtn, _loading, _body }
             }
         };
@@ -114,6 +118,37 @@ public sealed class DetailView : UserControl
         Dispatcher.UIThread.Post(() => _loading.IsVisible = false);
     }
 
+    private static string FormatRuntimeLong(int mins)
+    {
+        if (mins <= 0) return "";
+        var h = mins / 60;
+        var m = mins % 60;
+        return h > 0
+            ? Prism.Core.I18n.L10n.T($"{h} ч {m:00} мин ({mins} мин)", $"{h} год {m:00} хв ({mins} хв)", $"{h}h {m:00}m ({mins} min)")
+            : Prism.Core.I18n.L10n.T($"{mins} мин", $"{mins} хв", $"{mins} min");
+    }
+
+    private static string FormatMoneyUsd(long amount)
+    {
+        if (amount <= 0) return "";
+        if (amount >= 1_000_000_000) return $"${amount / 1_000_000_000.0:0.##}B";
+        if (amount >= 1_000_000) return $"${amount / 1_000_000.0:0.#}M";
+        if (amount >= 1_000) return $"${amount / 1_000.0:0.#}K";
+        return $"${amount}";
+    }
+
+    private static string LocalizeStatus(string? status) => (status ?? "").Trim() switch
+    {
+        "Released" => Prism.Core.I18n.L10n.T("Вышел", "Вийшов", "Released"),
+        "Returning Series" => Prism.Core.I18n.L10n.T("Продолжается", "Триває", "Returning Series"),
+        "Ended" => Prism.Core.I18n.L10n.T("Завершён", "Завершено", "Ended"),
+        "In Production" => Prism.Core.I18n.L10n.T("В производстве", "У виробництві", "In Production"),
+        "Post Production" => Prism.Core.I18n.L10n.T("Постпродакшн", "Постпродакшн", "Post Production"),
+        "Planned" => Prism.Core.I18n.L10n.T("Запланирован", "Заплановано", "Planned"),
+        "Canceled" => Prism.Core.I18n.L10n.T("Отменён", "Скасовано", "Canceled"),
+        var other => other
+    };
+
     private async Task RenderAsync(bool forceRefreshCub = false)
     {
         var d = _detail;
@@ -143,34 +178,106 @@ public sealed class DetailView : UserControl
         var reactions = _cachedReactions ?? Array.Empty<ReactionItem>();
         var comments = _cachedComments ?? Array.Empty<CommentItem>();
 
+        var extSummaryParts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(ratings.ImdbRating)) extSummaryParts.Add($"IMDb {ratings.ImdbRating}");
+        if (!string.IsNullOrWhiteSpace(ratings.KpRating)) extSummaryParts.Add($"{Prism.Core.I18n.L10n.T("КП", "КП", "KP")} {ratings.KpRating}");
+        var extRatingSummary = extSummaryParts.Count > 0 ? string.Join(" • ", extSummaryParts) : null;
+
         Dispatcher.UIThread.Post(() =>
         {
             _body.Children.Clear();
 
-            // Header section: Poster + Info + Actions
-            var poster = new Image { Width = 210, Height = 315, Stretch = Stretch.UniformToFill };
-            _images.Bind(poster, TmdbApi.ImageUrl(d.Item.PosterPath, "w500", s), 420);
-            var posterFrame = new Border { CornerRadius = new CornerRadius(10), ClipToBounds = true, Child = poster };
+            // Header section: Top-aligned Poster beside Title + Compact Backdrop
+            var poster = new Image
+            {
+                Width = 188,
+                Height = 282,
+                Stretch = Stretch.UniformToFill,
+                VerticalAlignment = VerticalAlignment.Top
+            };
+            _images.Bind(poster, TmdbApi.ImageUrl(d.Item.PosterPath, "w500", s), 380);
+            var posterFrame = new Border
+            {
+                Width = 188,
+                Height = 282,
+                CornerRadius = new CornerRadius(12),
+                ClipToBounds = true,
+                BorderBrush = new SolidColorBrush(Color.FromArgb(75, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Background = new SolidColorBrush(Color.Parse("#181B24")),
+                VerticalAlignment = VerticalAlignment.Top,
+                BoxShadow = new BoxShadows(new BoxShadow { Blur = 22, OffsetY = 8, Color = Color.FromArgb(140, 0, 0, 0) }),
+                Child = poster
+            };
 
-            var ratingsLine = new List<string>();
-            if (d.Item.VoteAverage > 0.1) ratingsLine.Add($"TMDB {d.Item.VoteAverage:0.0}");
-            if (!string.IsNullOrWhiteSpace(ratings.ImdbRating)) ratingsLine.Add($"IMDb {ratings.ImdbRating}");
-            if (!string.IsNullOrWhiteSpace(ratings.KpRating)) ratingsLine.Add($"{Prism.Core.I18n.L10n.T("КП", "КП", "KP")} {ratings.KpRating}");
-            if (!string.IsNullOrWhiteSpace(d.PgRating)) ratingsLine.Add(d.PgRating);
-            if (d.RuntimeMinutes > 0) ratingsLine.Add($"{d.RuntimeMinutes} {Prism.Core.I18n.L10n.T("мин", "хв", "min")}");
+            var badgesWrap = new WrapPanel { Orientation = Orientation.Horizontal };
+            void AddBadgePill(string txt, string bgHex, string fgHex = "#FFFFFF")
+            {
+                var b = UiFactory.Badge(txt, bgHex, fgHex);
+                b.Margin = new Thickness(0, 0, 6, 6);
+                badgesWrap.Children.Add(b);
+            }
+
+            if (d.Item.VoteAverage > 0.1)
+            {
+                var votes = d.Item.VoteCount > 0 ? $" ({d.Item.VoteCount:N0})" : "";
+                AddBadgePill($"★ TMDB {d.Item.VoteAverage:0.0}{votes}", "#D911131A", "#F5B841");
+            }
+            if (!string.IsNullOrWhiteSpace(ratings.ImdbRating))
+                AddBadgePill($"IMDb {ratings.ImdbRating}", "#D926200D", "#FBBF24");
+            if (!string.IsNullOrWhiteSpace(ratings.KpRating))
+                AddBadgePill($"{Prism.Core.I18n.L10n.T("КП", "КП", "KP")} {ratings.KpRating}", "#D9291910", "#FB923C");
+            if (!string.IsNullOrWhiteSpace(d.Item.Year))
+                AddBadgePill(d.Item.Year, "#28FFFFFF", "#F1F5F9");
+            if (!string.IsNullOrWhiteSpace(d.PgRating))
+                AddBadgePill(d.PgRating, "#2EFFFFFF", "#FFFFFF");
+            if (d.RuntimeMinutes > 0)
+                AddBadgePill(FormatRuntimeLong(d.RuntimeMinutes), "#24FFFFFF", "#E2E8F0");
+            if (d.Item.MediaType == MediaType.Tv && d.SeasonsCount > 0)
+            {
+                var tvBadge = d.EpisodesCount > 0
+                    ? Prism.Core.I18n.L10n.T($"{d.SeasonsCount} сез. • {d.EpisodesCount} сер.", $"{d.SeasonsCount} сез. • {d.EpisodesCount} сер.", $"{d.SeasonsCount} seasons • {d.EpisodesCount} ep.")
+                    : Prism.Core.I18n.L10n.T($"{d.SeasonsCount} сез.", $"{d.SeasonsCount} сез.", $"{d.SeasonsCount} seasons");
+                AddBadgePill(tvBadge, "#2E3B82F6", "#BFDBFE");
+            }
+            var locStatus = LocalizeStatus(d.Status);
+            if (!string.IsNullOrWhiteSpace(locStatus))
+                AddBadgePill(locStatus, "#2434D399", "#A7F3D0");
+
+            var genresWrap = new WrapPanel { Orientation = Orientation.Horizontal };
+            foreach (var g in d.Genres)
+            {
+                var chip = new Border
+                {
+                    Background = new SolidColorBrush(Color.FromArgb(42, 255, 255, 255)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(45, 255, 255, 255)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(12),
+                    Padding = new Thickness(10, 3),
+                    Margin = new Thickness(0, 0, 6, 4),
+                    Child = new TextBlock { Text = g, FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse("#E2E8F0")) }
+                };
+                genresWrap.Children.Add(chip);
+            }
 
             var str = Prism.Core.I18n.L10n.Current;
-            var torrBtn = new Button { Content = str.WatchTorrents, Classes = { "accent" } };
+            var torrBtn = new Button { Content = $"▶  {str.WatchTorrents}", Classes = { "accent" }, Padding = new Thickness(16, 8) };
             torrBtn.Click += (_, _) =>
             {
                 _ = _container.Repository.AddToHistoryAsync(d.Item);
                 _onOpenTorrents(d.Item);
             };
 
-            var dlBtn = new Button { Content = str.DownloadSelected };
+            var dlBtn = new Button { Content = $"⬇  {str.DownloadSelected}", Padding = new Thickness(14, 8) };
             dlBtn.Click += async (_, _) => await OpenSourcePickerAsync(pluginActions, d.Item.MediaType == MediaType.Tv ? _selectedSeason : null, null);
 
-            var bmBtn = new Button { Content = activeBookmarks.Any(b => b != BookmarkTypes.History) ? Prism.Core.I18n.L10n.T("В закладках ✓", "У закладках ✓", "Bookmarked ✓") : str.Bookmarks };
+            var bmBtn = new Button
+            {
+                Content = activeBookmarks.Any(b => b != BookmarkTypes.History)
+                    ? Prism.Core.I18n.L10n.T("В закладках ✓", "У закладках ✓", "Bookmarked ✓")
+                    : str.Bookmarks,
+                Padding = new Thickness(14, 8)
+            };
             bmBtn.Click += async (_, _) =>
             {
                 await _container.Repository.ToggleBookmarkAsync(d.Item, BookmarkTypes.Favorite);
@@ -187,7 +294,8 @@ public sealed class DetailView : UserControl
 
             if (d.Trailers.Count > 0)
             {
-                var trBtn = new Button { Content = $"{str.Trailers} ({d.Trailers[0].Name})", Margin = new Thickness(0, 0, 8, 8) };
+                var trName = d.Trailers[0].Name.Length > 34 ? d.Trailers[0].Name[..33] + "…" : d.Trailers[0].Name;
+                var trBtn = new Button { Content = $"🎬  {str.Trailers} ({trName})", Margin = new Thickness(0, 0, 8, 8), Padding = new Thickness(14, 8) };
                 trBtn.Click += (_, _) =>
                 {
                     var yt = $"https://www.youtube.com/watch?v={d.Trailers[0].Key}";
@@ -198,7 +306,7 @@ public sealed class DetailView : UserControl
 
             foreach (var act in pluginActions)
             {
-                var pBtn = new Button { Content = $"🔌 {act.Title}", Margin = new Thickness(0, 0, 8, 8) };
+                var pBtn = new Button { Content = $"🔌 {act.Title}", Margin = new Thickness(0, 0, 8, 8), Padding = new Thickness(12, 8) };
                 var aid = act.Id;
                 pBtn.Click += (_, _) => _plugins.TriggerAction(aid);
                 actionsRow.Children.Add(pBtn);
@@ -206,15 +314,34 @@ public sealed class DetailView : UserControl
 
             var rightCol = new StackPanel
             {
-                Spacing = 10,
-                Margin = new Thickness(24, 0, 0, 0),
+                Spacing = 9,
+                Margin = new Thickness(22, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Top,
                 Children =
                 {
-                    new TextBlock { Text = d.Item.Title, FontSize = 30, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap },
-                    new TextBlock { Text = string.IsNullOrWhiteSpace(d.Tagline) ? d.Item.OriginalTitle : $"{d.Item.OriginalTitle} • {d.Tagline}", Opacity = 0.72, TextWrapping = TextWrapping.Wrap },
-                    new TextBlock { Text = string.Join("  •  ", ratingsLine), FontWeight = FontWeight.SemiBold, Opacity = 0.9 },
-                    new TextBlock { Text = string.Join(" • ", d.Genres), Opacity = 0.8 },
-                    new TextBlock { Text = d.Item.Overview, TextWrapping = TextWrapping.Wrap, MaxWidth = 760, Opacity = 0.9 },
+                    new TextBlock { Text = d.Item.Title, FontSize = 28, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White },
+                    new TextBlock
+                    {
+                        Text = string.IsNullOrWhiteSpace(d.Tagline) ? d.Item.OriginalTitle : $"{d.Item.OriginalTitle}  •  «{d.Tagline}»",
+                        FontSize = 13,
+                        Opacity = 0.78,
+                        Foreground = Brushes.White,
+                        TextWrapping = TextWrapping.Wrap,
+                        IsVisible = !string.IsNullOrWhiteSpace(d.Item.OriginalTitle) || !string.IsNullOrWhiteSpace(d.Tagline)
+                    },
+                    badgesWrap,
+                    genresWrap,
+                    new TextBlock
+                    {
+                        Text = d.Item.Overview,
+                        TextWrapping = TextWrapping.Wrap,
+                        MaxWidth = 860,
+                        LineHeight = 20,
+                        FontSize = 13.5,
+                        Opacity = 0.92,
+                        Foreground = Brushes.White,
+                        IsVisible = !string.IsNullOrWhiteSpace(d.Item.Overview)
+                    },
                     actionsRow
                 }
             };
@@ -231,8 +358,20 @@ public sealed class DetailView : UserControl
                 };
                 playOfflineBtn.Click += (_, _) => _onPlay(
                     movieDone.FilePath,
-                    movieDone.Title,
-                    new PlaybackQueueContext("", new[] { new PlaybackEpisodeItem(movieDone.Title, movieDone.FilePath) }, 0, d.Item.Id, d.Item.MediaType, d.Item.PosterPath));
+                    d.Item.Title,
+                    new PlaybackQueueContext(
+                        "",
+                        new[] { new PlaybackEpisodeItem(movieDone.Title, movieDone.FilePath) },
+                        0,
+                        d.Item.Id,
+                        d.Item.MediaType,
+                        d.Item.PosterPath,
+                        d.Item.Title,
+                        d.Item.Year,
+                        d.Item.VoteAverage,
+                        d.PgRating,
+                        d.RuntimeMinutes,
+                        extRatingSummary));
                 rightCol.Children.Add(playOfflineBtn);
             }
             else if (activeDl is not null)
@@ -245,18 +384,26 @@ public sealed class DetailView : UserControl
             var headerGrid = new Grid
             {
                 ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-                Margin = new Thickness(24)
+                Margin = new Thickness(22),
+                VerticalAlignment = VerticalAlignment.Top
             };
             Grid.SetColumn(posterFrame, 0);
             Grid.SetColumn(rightCol, 1);
             headerGrid.Children.Add(posterFrame);
             headerGrid.Children.Add(rightCol);
 
+            // Compact desktop backdrop layer: capped height so hero stays compact and poster aligns directly with title
             var bgUrl = TmdbApi.ImageUrl(d.Item.BackdropPath ?? d.Item.PosterPath, "w1280", s);
-            var backdropImg = new Image { Stretch = Stretch.UniformToFill, Opacity = 0.45 };
+            var backdropImg = new Image
+            {
+                Stretch = Stretch.UniformToFill,
+                Opacity = 0.34,
+                MaxHeight = 360,
+                VerticalAlignment = VerticalAlignment.Top
+            };
             _images.Bind(backdropImg, bgUrl, 1280);
 
-            var backdropScrim = new Border
+            var backdropSideScrim = new Border
             {
                 Background = new LinearGradientBrush
                 {
@@ -264,9 +411,23 @@ public sealed class DetailView : UserControl
                     EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
                     GradientStops =
                     {
-                        new GradientStop(Color.Parse("#F20E1118"), 0.0),
+                        new GradientStop(Color.Parse("#F50E1118"), 0.0),
                         new GradientStop(Color.Parse("#CC0E1118"), 0.55),
-                        new GradientStop(Color.Parse("#660E1118"), 1.0)
+                        new GradientStop(Color.Parse("#700E1118"), 1.0)
+                    }
+                }
+            };
+            var backdropBottomScrim = new Border
+            {
+                Background = new LinearGradientBrush
+                {
+                    StartPoint = new RelativePoint(0.5, 0.0, RelativeUnit.Relative),
+                    EndPoint = new RelativePoint(0.5, 1.0, RelativeUnit.Relative),
+                    GradientStops =
+                    {
+                        new GradientStop(Color.Parse("#150E1118"), 0.0),
+                        new GradientStop(Color.Parse("#CC0E1118"), 0.72),
+                        new GradientStop(Color.Parse("#FF0E1118"), 1.0)
                     }
                 }
             };
@@ -275,11 +436,125 @@ public sealed class DetailView : UserControl
             {
                 CornerRadius = new CornerRadius(14),
                 ClipToBounds = true,
-                BorderBrush = new SolidColorBrush(Color.FromArgb(38, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(42, 255, 255, 255)),
                 BorderThickness = new Thickness(1),
                 Background = new SolidColorBrush(Color.Parse("#0E1118")),
-                Child = new Grid { Children = { backdropImg, backdropScrim, headerGrid } }
+                Child = new Grid { Children = { backdropImg, backdropSideScrim, backdropBottomScrim, headerGrid } }
             });
+
+            // Detailed Title Facts Grid
+            var facts = new List<(string Label, string Value)>();
+            if (d.Directors.Count > 0)
+                facts.Add((d.Item.MediaType == MediaType.Tv ? Prism.Core.I18n.L10n.T("Создатели", "Творці", "Creators") : Prism.Core.I18n.L10n.T("Режиссёр", "Режисер", "Director"), string.Join(", ", d.Directors.Select(x => x.Name).Take(4))));
+            if (d.Countries.Count > 0)
+                facts.Add((Prism.Core.I18n.L10n.T("Страна", "Країна", "Country"), string.Join(", ", d.Countries)));
+            if (!string.IsNullOrWhiteSpace(d.ReleaseDateFull))
+                facts.Add((Prism.Core.I18n.L10n.T("Дата выхода", "Дата виходу", "Release date"), d.ReleaseDateFull));
+            if (d.Studios.Count > 0)
+                facts.Add((Prism.Core.I18n.L10n.T("Студия", "Студія", "Studio"), string.Join(", ", d.Studios)));
+            if (d.Budget > 0)
+                facts.Add((Prism.Core.I18n.L10n.T("Бюджет", "Бюджет", "Budget"), FormatMoneyUsd(d.Budget)));
+            if (d.Revenue > 0)
+                facts.Add((Prism.Core.I18n.L10n.T("Сборы в мире", "Збори у світі", "Box office"), FormatMoneyUsd(d.Revenue)));
+            if (!string.IsNullOrWhiteSpace(d.Item.OriginalTitle))
+            {
+                var langSuffix = string.IsNullOrWhiteSpace(d.Item.OriginalLanguage) ? "" : $" ({d.Item.OriginalLanguage.ToUpperInvariant()})";
+                facts.Add((Prism.Core.I18n.L10n.T("Оригинал", "Оригінал", "Original title"), $"{d.Item.OriginalTitle}{langSuffix}"));
+            }
+
+            if (facts.Count > 0)
+            {
+                var factsWrap = new WrapPanel { Orientation = Orientation.Horizontal };
+                foreach (var (lbl, val) in facts)
+                {
+                    var cell = new StackPanel
+                    {
+                        Width = 240,
+                        Margin = new Thickness(0, 0, 18, 10),
+                        Spacing = 2,
+                        Children =
+                        {
+                            new TextBlock { Text = lbl, FontSize = 11, Opacity = 0.62, FontWeight = FontWeight.SemiBold },
+                            new TextBlock { Text = val, FontSize = 13, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.Medium }
+                        }
+                    };
+                    factsWrap.Children.Add(cell);
+                }
+                _body.Children.Add(UiFactory.SurfaceCard(new StackPanel
+                {
+                    Spacing = 10,
+                    Children =
+                    {
+                        new TextBlock { Text = Prism.Core.I18n.L10n.T("Подробнее о тайтле", "Докладніше про тайтл", "About this title"), FontSize = 16, FontWeight = FontWeight.SemiBold },
+                        factsWrap
+                    }
+                }, padding: 16));
+            }
+
+            // Cast horizontal strip
+            if (d.Cast.Count > 0)
+            {
+                var castRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 2, 0, 14) };
+                foreach (var actor in d.Cast.Take(18))
+                {
+                    var avatar = new Image { Width = 78, Height = 96, Stretch = Stretch.UniformToFill };
+                    if (!string.IsNullOrWhiteSpace(actor.ProfilePath))
+                        _images.Bind(avatar, TmdbApi.ImageUrl(actor.ProfilePath, "w185", s), 160);
+                    var avatarFrame = new Border
+                    {
+                        Width = 78,
+                        Height = 96,
+                        CornerRadius = new CornerRadius(10),
+                        ClipToBounds = true,
+                        Background = new SolidColorBrush(Color.Parse("#181B24")),
+                        BorderBrush = new SolidColorBrush(Color.FromArgb(45, 255, 255, 255)),
+                        BorderThickness = new Thickness(1),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Child = avatar
+                    };
+                    avatarFrame.Classes.Add("card-frame");
+
+                    var cardContent = new StackPanel
+                    {
+                        Width = 96,
+                        Spacing = 5,
+                        Children =
+                        {
+                            avatarFrame,
+                            new TextBlock { Text = actor.Name, FontSize = 12, FontWeight = FontWeight.SemiBold, TextAlignment = TextAlignment.Center, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis },
+                            new TextBlock { Text = actor.CharacterOrRole, FontSize = 10.5, Opacity = 0.65, TextAlignment = TextAlignment.Center, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis }
+                        }
+                    };
+                    var actorBtn = new Button
+                    {
+                        Content = cardContent,
+                        Padding = new Thickness(4),
+                        Background = Brushes.Transparent,
+                        BorderThickness = new Thickness(0),
+                        Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+                    };
+                    actorBtn.Classes.Add("accent-card");
+                    var actorName = actor.Name;
+                    actorBtn.Click += (_, _) => _onSearchPerson?.Invoke(actorName);
+                    castRow.Children.Add(actorBtn);
+                }
+
+                var castScroller = new ScrollViewer
+                {
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                    Content = castRow
+                };
+                _body.Children.Add(new StackPanel
+                {
+                    Spacing = 8,
+                    Children =
+                    {
+                        new TextBlock { Text = Prism.Core.I18n.L10n.T("Актёры", "Актори", "Cast"), FontSize = 18, FontWeight = FontWeight.SemiBold },
+                        castScroller
+                    }
+                });
+            }
 
             // Seasons & Episodes
             if (d.Item.MediaType == MediaType.Tv && d.Seasons.Count > 0)
@@ -326,7 +601,22 @@ public sealed class DetailView : UserControl
                     {
                         if (epDl?.Status == DownloadStatus.Completed)
                         {
-                            _onPlay(epDl.FilePath, epDl.Title, new PlaybackQueueContext("", new[] { new PlaybackEpisodeItem(epDl.Title, epDl.FilePath, ep.SeasonNumber, ep.EpisodeNumber) }, 0, d.Item.Id, MediaType.Tv, d.Item.PosterPath));
+                            _onPlay(
+                                epDl.FilePath,
+                                d.Item.Title,
+                                new PlaybackQueueContext(
+                                    "",
+                                    new[] { new PlaybackEpisodeItem(epDl.Title, epDl.FilePath, ep.SeasonNumber, ep.EpisodeNumber) },
+                                    0,
+                                    d.Item.Id,
+                                    MediaType.Tv,
+                                    d.Item.PosterPath,
+                                    d.Item.Title,
+                                    d.Item.Year,
+                                    d.Item.VoteAverage,
+                                    d.PgRating,
+                                    ep.RuntimeMinutes > 0 ? ep.RuntimeMinutes : d.RuntimeMinutes,
+                                    extRatingSummary));
                         }
                         else if (epDl?.Status is DownloadStatus.Downloading or DownloadStatus.Queued)
                         {
@@ -404,6 +694,8 @@ public sealed class DetailView : UserControl
                 }
             }
 
+            if (d.Collection is { Parts.Count: > 1 })
+                _body.Children.Add(UiFactory.BuildCarousel(d.Collection.Name, d.Collection.Parts, s, _images, _onOpenDetail));
             if (d.Recommendations.Count > 0)
                 _body.Children.Add(UiFactory.BuildCarousel(str.Recommendations, d.Recommendations, s, _images, _onOpenDetail));
             if (d.Similar.Count > 0)
@@ -650,7 +942,18 @@ public sealed class TorrentsView : UserControl
             playBtn.Click += async (_, _) =>
             {
                 dlg.Hide();
-                await UiFactory.LaunchTorrentPreloadAsync(owner, _container, torr, idx, _movie?.Id ?? 0, _movie?.MediaType ?? MediaType.Movie, _movie?.PosterPath, _onPlay);
+                await UiFactory.LaunchTorrentPreloadAsync(
+                    owner,
+                    _container,
+                    torr,
+                    idx,
+                    _movie?.Id ?? 0,
+                    _movie?.MediaType ?? MediaType.Movie,
+                    _movie?.PosterPath,
+                    _onPlay,
+                    mediaTitle: _movie?.Title,
+                    year: _movie?.Year,
+                    voteAverage: _movie?.VoteAverage ?? 0);
             };
             var extPlayBtn = new Button { Content = "↗" };
             ToolTip.SetTip(extPlayBtn, Prism.Core.I18n.L10n.T("Открыть во внешнем плеере", "Відкрити у зовнішньому плеєрі", "Open in external player"));

@@ -456,6 +456,98 @@ public sealed class PlayerView : UserControl, IDisposable
         return new PlaybackEpisodeItem(_activeTitle, _activeUrl);
     }
 
+    private bool _richMetaFetched;
+
+    private async Task EnsureRichMetadataAsync()
+    {
+        if (_richMetaFetched || _queue.CardId <= 0) return;
+        var needsEnrich = string.IsNullOrWhiteSpace(_queue.MediaTitle)
+                          || string.IsNullOrWhiteSpace(_queue.PosterPath)
+                          || string.IsNullOrWhiteSpace(_queue.PgRating)
+                          || _queue.RuntimeMinutes <= 0
+                          || string.IsNullOrWhiteSpace(_queue.ExternalRatingSummary);
+        if (!needsEnrich)
+        {
+            _richMetaFetched = true;
+            return;
+        }
+        _richMetaFetched = true;
+
+        try
+        {
+            var detail = await _container.Tmdb.LoadMediaDetailAsync(_queue.CardId, _queue.MediaType);
+            if (detail is null || _disposed) return;
+
+            var ext = await _container.Ratings.FetchRatingsAsync(
+                detail.Item.Id,
+                detail.Item.MediaType,
+                detail.Item.ImdbId,
+                detail.Item.ImdbRating,
+                detail.Item.KpRating);
+            if (_disposed) return;
+
+            var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(ext.ImdbRating)) parts.Add($"IMDb {ext.ImdbRating}");
+            if (!string.IsNullOrWhiteSpace(ext.KpRating)) parts.Add($"{L10n.T("КП", "КП", "KP")} {ext.KpRating}");
+            var extSummary = parts.Count > 0 ? string.Join(" • ", parts) : _queue.ExternalRatingSummary;
+
+            _queue = _queue with
+            {
+                PosterPath = string.IsNullOrWhiteSpace(_queue.PosterPath) ? detail.Item.PosterPath : _queue.PosterPath,
+                MediaTitle = string.IsNullOrWhiteSpace(_queue.MediaTitle) ? detail.Item.Title : _queue.MediaTitle,
+                Year = string.IsNullOrWhiteSpace(_queue.Year) ? detail.Item.Year : _queue.Year,
+                VoteAverage = _queue.VoteAverage > 0.1 ? _queue.VoteAverage : detail.Item.VoteAverage,
+                PgRating = string.IsNullOrWhiteSpace(_queue.PgRating) ? detail.PgRating : _queue.PgRating,
+                RuntimeMinutes = _queue.RuntimeMinutes > 0 ? _queue.RuntimeMinutes : detail.RuntimeMinutes,
+                ExternalRatingSummary = extSummary
+            };
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_disposed) return;
+                var cur = CurrentItem();
+                var epLabel = cur.Season > 0 && cur.Episode > 0 ? $"S{cur.Season:00}E{cur.Episode:00}" : "";
+                var displayTitle = !string.IsNullOrWhiteSpace(_queue.MediaTitle) ? _queue.MediaTitle : cur.Title;
+                _hud?.UpdateMetadata(
+                    displayTitle,
+                    epLabel,
+                    _queue.Items is { Count: > 1 },
+                    _queue.Items is not null && _queue.CurrentIndex + 1 < _queue.Items.Count);
+                _smtc.UpdateNowPlaying(displayTitle, epLabel, !_lastPaused);
+                _discordRpc.SetWatching(BuildDiscordWatchInfo(_lastPos, _lastDur, _lastPaused), force: true);
+            });
+        }
+        catch { /* non-fatal enrichment */ }
+    }
+
+    private DiscordWatchInfo BuildDiscordWatchInfo(double posSec, double durSec, bool paused)
+    {
+        var cur = CurrentItem();
+        var s = _container.SettingsRepo.CurrentSettings;
+        var cleanTitle = !string.IsNullOrWhiteSpace(_queue.MediaTitle) ? _queue.MediaTitle! : cur.Title;
+        var epLabel = cur.Season > 0 && cur.Episode > 0
+            ? $"S{cur.Season:00}E{cur.Episode:00}"
+            : null;
+        var posterUrl = string.IsNullOrWhiteSpace(_queue.PosterPath)
+            ? null
+            : TmdbApi.ImageUrl(_queue.PosterPath, "w500", s);
+
+        return new DiscordWatchInfo(
+            Title: cleanTitle,
+            Year: _queue.Year,
+            EpisodeLabel: epLabel,
+            PosterUrl: posterUrl,
+            VoteAverage: _queue.VoteAverage,
+            ExternalRatingSummary: _queue.ExternalRatingSummary,
+            PgRating: _queue.PgRating,
+            RuntimeMinutes: _queue.RuntimeMinutes,
+            CardId: _queue.CardId,
+            MediaType: _queue.MediaType,
+            PositionSec: posSec,
+            DurationSec: durSec,
+            Paused: paused);
+    }
+
     private void LoadCurrentEpisode()
     {
         var cur = CurrentItem();
@@ -471,8 +563,9 @@ public sealed class PlayerView : UserControl, IDisposable
         _hud?.UpdateCountdown(null, null);
 
         var epLabel = cur.Season > 0 && cur.Episode > 0 ? $"S{cur.Season:00}E{cur.Episode:00}" : "";
+        var displayTitle = !string.IsNullOrWhiteSpace(_queue.MediaTitle) ? _queue.MediaTitle! : cur.Title;
         _hud?.UpdateMetadata(
-            cur.Title,
+            displayTitle,
             epLabel,
             _queue.Items is { Count: > 1 },
             _queue.Items is not null && _queue.CurrentIndex + 1 < _queue.Items.Count);
@@ -486,9 +579,10 @@ public sealed class PlayerView : UserControl, IDisposable
             _mpv.SetMute(_isMuted);
         });
 
-        _smtc.UpdateNowPlaying(cur.Title, epLabel, true);
-        _discordRpc.SetWatching(cur.Title, epLabel);
+        _smtc.UpdateNowPlaying(displayTitle, epLabel, true);
+        _discordRpc.SetWatching(BuildDiscordWatchInfo(0, _queue.RuntimeMinutes * 60.0, false), force: true);
 
+        _ = EnsureRichMetadataAsync();
         _ = RestoreTimelineIfSavedAsync(cur);
     }
 
@@ -540,6 +634,7 @@ public sealed class PlayerView : UserControl, IDisposable
             if (_disposed) return;
 
             var stateChanged = paused != _lastPaused || isBuffering != _lastBuffering;
+            var durLoadedNow = _lastDur <= 0 && dur > 0;
             _lastPos = pos;
             _lastDur = dur;
             _lastPaused = paused;
@@ -548,6 +643,11 @@ public sealed class PlayerView : UserControl, IDisposable
             if (hudVisible || isBuffering || stateChanged)
             {
                 _hud?.UpdatePlaybackState(pos, dur, paused, isBuffering, _seekCooldownUntilMs, _lastStats, _isFullscreen);
+            }
+
+            if (dur > 0 || stateChanged)
+            {
+                _discordRpc.SetWatching(BuildDiscordWatchInfo(pos, dur, paused), force: durLoadedNow || paused != _lastPaused);
             }
 
             if (eof && !_autoAdvanced && _container.SettingsRepo.CurrentSettings.AutoPlayNextEpisode &&
@@ -721,17 +821,20 @@ public sealed class SettingsView : UserControl
     private readonly Action _onThemeChanged;
     private readonly Action<UpdateCheckResult> _onShowUpdateDialog;
     private readonly AsyncImageService? _images;
+    private readonly DiscordRpcService? _discord;
 
     public SettingsView(
         PrismContainer container,
         Action onThemeChanged,
         Action<UpdateCheckResult> onShowUpdateDialog,
-        AsyncImageService? images = null)
+        AsyncImageService? images = null,
+        DiscordRpcService? discord = null)
     {
         _container = container;
         _onThemeChanged = onThemeChanged;
         _onShowUpdateDialog = onShowUpdateDialog;
         _images = images;
+        _discord = discord;
 
         var s = _container.SettingsRepo.CurrentSettings;
         var str = L10n.Current;
@@ -1066,6 +1169,35 @@ public sealed class SettingsView : UserControl
         };
 
         var rpcSw = new ToggleSwitch { IsChecked = s.DiscordRichPresenceEnabled, OnContent = onTxt, OffContent = offTxt };
+        var discordAppIdBox = new TextBox
+        {
+            Text = s.DiscordApplicationId,
+            Watermark = L10n.T("ID приложения Discord (17–20 цифр)", "ID додатка Discord (17–20 цифр)", "Discord Application ID (17–20 digits)"),
+            Width = 240
+        };
+        var discordPortalBtn = new Button { Content = L10n.T("Портал ↗", "Портал ↗", "Portal ↗") };
+        ToolTip.SetTip(discordPortalBtn, "https://discord.com/developers/applications");
+        discordPortalBtn.Click += (_, _) =>
+        {
+            try { Process.Start(new ProcessStartInfo("https://discord.com/developers/applications") { UseShellExecute = true }); } catch { }
+        };
+        var discordStatusTxt = new TextBlock
+        {
+            Text = _discord?.StatusText is { Length: > 0 } st ? st : L10n.T("Статус: не настроен", "Статус: не налаштовано", "Status: not configured"),
+            FontSize = 12,
+            Opacity = 0.78,
+            TextWrapping = TextWrapping.Wrap
+        };
+        if (_discord is not null)
+        {
+            void UpdateDiscordLabel() => Dispatcher.UIThread.Post(() =>
+                discordStatusTxt.Text = string.IsNullOrWhiteSpace(_discord.StatusText)
+                    ? L10n.T("Ожидание...", "Очікування...", "Waiting...")
+                    : _discord.StatusText);
+            _discord.StatusChanged += UpdateDiscordLabel;
+            DetachedFromVisualTree += (_, _) => _discord.StatusChanged -= UpdateDiscordLabel;
+        }
+
         var smtcSw = new ToggleSwitch { IsChecked = s.WindowsSmtcEnabled, OnContent = onTxt, OffContent = offTxt, IsEnabled = OperatingSystem.IsWindows() };
         var traySw = new ToggleSwitch { IsChecked = s.MinimizeToTrayOnClose, OnContent = onTxt, OffContent = offTxt };
 
@@ -1076,7 +1208,18 @@ public sealed class SettingsView : UserControl
         skipIntroBox.SelectionChanged += (_, _) => { if (skipIntroBox.SelectedItem is LabeledOption<int> si) _container.SettingsRepo.UpdateSettings(x => x with { IntroSkipSeconds = si.Value }); };
         resumeBox.SelectionChanged += (_, _) => { if (resumeBox.SelectedItem is LabeledOption<ResumeMode> rm) _container.SettingsRepo.UpdateSettings(x => x with { ResumeMode = rm.Value }); };
         extPlayerBox.TextChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { ExternalPlayerPath = extPlayerBox.Text ?? "" });
-        rpcSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { DiscordRichPresenceEnabled = rpcSw.IsChecked == true });
+        rpcSw.IsCheckedChanged += (_, _) =>
+        {
+            var enabled = rpcSw.IsChecked == true;
+            _container.SettingsRepo.UpdateSettings(x => x with { DiscordRichPresenceEnabled = enabled });
+            _discord?.Configure(enabled, _container.SettingsRepo.CurrentSettings.DiscordApplicationId);
+        };
+        discordAppIdBox.TextChanged += (_, _) =>
+        {
+            var id = (discordAppIdBox.Text ?? "").Trim();
+            _container.SettingsRepo.UpdateSettings(x => x with { DiscordApplicationId = id });
+            _discord?.Configure(_container.SettingsRepo.CurrentSettings.DiscordRichPresenceEnabled, id);
+        };
         smtcSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { WindowsSmtcEnabled = smtcSw.IsChecked == true });
         traySw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { MinimizeToTrayOnClose = traySw.IsChecked == true });
 
@@ -1106,7 +1249,9 @@ public sealed class SettingsView : UserControl
                 UiFactory.Divider(),
                 UiFactory.SettingRow(L10n.T("Медиа-клавиши Windows (SMTC)", "Медіа-клавіші Windows (SMTC)", "Windows media keys (SMTC)"), OperatingSystem.IsWindows() ? L10n.T("Управление паузой с клавиатуры и оверлея громкости Windows", "Керування паузою з клавіатури та оверлея гучності Windows", "Control playback from keyboard and Windows volume overlay") : L10n.T("Доступно только в Windows", "Доступно лише у Windows", "Available on Windows only"), smtcSw),
                 UiFactory.Divider(),
-                UiFactory.SettingRow("Discord Rich Presence", L10n.T("Отображать статус просмотра фильма в профиле Discord", "Показувати статус перегляду фільму в профілі Discord", "Show watching status in your Discord profile"), rpcSw),
+                UiFactory.SettingRow("Discord Rich Presence", L10n.T("Обложка фильма, рейтинг, оценка и таймер просмотра в профиле Discord (Windows и Linux)", "Обкладинка фільму, рейтинг, оцінка та таймер перегляду в профілі Discord (Windows і Linux)", "Movie cover, ratings, age rating & live progress in Discord (Windows & Linux)"), rpcSw),
+                UiFactory.SettingRow(L10n.T("Discord Application ID", "Discord Application ID", "Discord Application ID"), L10n.T("Создайте бесплатное приложение «Prism» на Discord Developer Portal и вставьте ID", "Створіть безкоштовний додаток «Prism» на Discord Developer Portal та вставте ID", "Create a free 'Prism' app on Discord Developer Portal and paste its Application ID"), new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { discordAppIdBox, discordPortalBtn } }),
+                discordStatusTxt,
                 UiFactory.Divider(),
                 UiFactory.SettingRow(L10n.T("Сворачивать в трей при закрытии", "Згортати в трей при закритті", "Minimize to tray on close"), L10n.T("Продолжать активные загрузки в фоне после нажатия ×", "Продовжувати активні завантаження у фоні після натискання ×", "Keep active downloads running in background after clicking ×"), traySw)
             }

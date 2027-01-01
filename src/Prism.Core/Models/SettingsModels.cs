@@ -92,6 +92,7 @@ public record AppSettings
     public int SubtitlesSize { get; init; } = 42;
     public bool HardwareDecoding { get; init; } = true;
     public bool DiscordRichPresenceEnabled { get; init; } = true;
+    public string DiscordApplicationId { get; init; } = "";
     public bool WindowsSmtcEnabled { get; init; } = true;
     public bool MinimizeToTrayOnClose { get; init; } = true;
 

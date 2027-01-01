@@ -408,7 +408,12 @@ public sealed class PlayerHudContent : UserControl
         {
             Transitions = new Transitions
             {
-                new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(220) }
+                new DoubleTransition
+                {
+                    Property = OpacityProperty,
+                    Duration = TimeSpan.FromMilliseconds(260),
+                    Easing = new Avalonia.Animation.Easings.CubicEaseOut()
+                }
             },
             Children = { backdropScrim, topBar, centerTransport, bottomStack }
         };

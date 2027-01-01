@@ -77,6 +77,13 @@ public record MediaDetail
     public MediaItem Item { get; init; } = new();
     public string Tagline { get; init; } = "";
     public int RuntimeMinutes { get; init; }
+    public string ReleaseDateFull { get; init; } = "";
+    public string Status { get; init; } = "";
+    public long Budget { get; init; }
+    public long Revenue { get; init; }
+    public int SeasonsCount { get; init; }
+    public int EpisodesCount { get; init; }
+    public IReadOnlyList<string> Studios { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> Genres { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> Countries { get; init; } = Array.Empty<string>();
     public string PgRating { get; init; } = "";
@@ -139,4 +146,10 @@ public record PlaybackQueueContext(
     int CurrentIndex = 0,
     int CardId = 0,
     MediaType MediaType = MediaType.Movie,
-    string? PosterPath = null);
+    string? PosterPath = null,
+    string? MediaTitle = null,
+    string? Year = null,
+    double VoteAverage = 0,
+    string? PgRating = null,
+    int RuntimeMinutes = 0,
+    string? ExternalRatingSummary = null);

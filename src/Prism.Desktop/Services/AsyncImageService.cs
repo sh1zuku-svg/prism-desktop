@@ -76,7 +76,8 @@ public sealed class AsyncImageService
                             new Avalonia.Animation.DoubleTransition
                             {
                                 Property = Avalonia.Visual.OpacityProperty,
-                                Duration = TimeSpan.FromMilliseconds(180)
+                                Duration = TimeSpan.FromMilliseconds(240),
+                                Easing = new Avalonia.Animation.Easings.CubicEaseOut()
                             }
                         };
                         target.Opacity = 1;

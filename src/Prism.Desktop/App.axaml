@@ -6,20 +6,43 @@
   <Application.Styles>
     <sty:FluentAvaloniaTheme PreferSystemTheme="True" PreferUserAccentColor="True" />
 
+    <Style Selector="Button">
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut" />
+          <BrushTransition Property="Background" Duration="0:0:0.16" />
+          <DoubleTransition Property="Opacity" Duration="0:0:0.16" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button:pressed">
+      <Setter Property="RenderTransform" Value="scale(0.97)" />
+    </Style>
+
     <Style Selector="Button.accent-card">
       <Setter Property="Transitions">
         <Transitions>
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" />
-          <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut" />
+          <DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="CubicEaseOut" />
         </Transitions>
       </Setter>
     </Style>
     <Style Selector="Button.accent-card:pointerover">
-      <Setter Property="RenderTransform" Value="scale(1.025)" />
-      <Setter Property="Opacity" Value="0.96" />
+      <Setter Property="RenderTransform" Value="scale(1.035)" />
+      <Setter Property="Opacity" Value="0.98" />
+    </Style>
+    <Style Selector="Button.accent-card:pressed">
+      <Setter Property="RenderTransform" Value="scale(0.98)" />
+    </Style>
+    <Style Selector="Button.accent-card Border.card-frame">
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.22" />
+        </Transitions>
+      </Setter>
     </Style>
     <Style Selector="Button.accent-card:pointerover Border.card-frame">
-      <Setter Property="BorderBrush" Value="#AAFFFFFF" />
+      <Setter Property="BorderBrush" Value="#CCFFFFFF" />
     </Style>
 
     <Style Selector="Button.pill-tab">
@@ -38,14 +61,16 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="Transitions">
         <Transitions>
-          <BrushTransition Property="Background" Duration="0:0:0.12" />
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12" />
+          <BrushTransition Property="Background" Duration="0:0:0.18" />
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.18" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut" />
         </Transitions>
       </Setter>
     </Style>
     <Style Selector="Button.hud-glass:pointerover">
       <Setter Property="Background" Value="#991A1E28" />
       <Setter Property="BorderBrush" Value="#66FFFFFF" />
+      <Setter Property="RenderTransform" Value="scale(1.03)" />
     </Style>
     <Style Selector="Button.hud-glass:pressed">
       <Setter Property="RenderTransform" Value="scale(0.95)" />
@@ -54,15 +79,15 @@
     <Style Selector="Button.hud-play">
       <Setter Property="Transitions">
         <Transitions>
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut" />
         </Transitions>
       </Setter>
     </Style>
     <Style Selector="Button.hud-play:pointerover">
-      <Setter Property="RenderTransform" Value="scale(1.06)" />
+      <Setter Property="RenderTransform" Value="scale(1.07)" />
     </Style>
     <Style Selector="Button.hud-play:pressed">
-      <Setter Property="RenderTransform" Value="scale(0.94)" />
+      <Setter Property="RenderTransform" Value="scale(0.93)" />
     </Style>
   </Application.Styles>
 </Application>

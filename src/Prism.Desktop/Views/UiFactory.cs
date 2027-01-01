@@ -211,8 +211,8 @@ public static class UiFactory
 
         var prevBtn = new Button { Content = "‹", Width = 30, Height = 28, Padding = new Thickness(0), CornerRadius = new CornerRadius(6) };
         var nextBtn = new Button { Content = "›", Width = 30, Height = 28, Padding = new Thickness(0), CornerRadius = new CornerRadius(6) };
-        prevBtn.Click += (_, _) => scroller.Offset = new Vector(Math.Max(0, scroller.Offset.X - 540), 0);
-        nextBtn.Click += (_, _) => scroller.Offset = new Vector(scroller.Offset.X + 540, 0);
+        prevBtn.Click += (_, _) => SmoothScrollHorizontal(scroller, Math.Max(0, scroller.Offset.X - 560));
+        nextBtn.Click += (_, _) => SmoothScrollHorizontal(scroller, scroller.Offset.X + 560);
 
         var rightActions = new StackPanel
         {
@@ -273,6 +273,25 @@ public static class UiFactory
         await dialog.ShowAsync(owner);
     }
 
+    private static void SmoothScrollHorizontal(ScrollViewer scroller, double targetX)
+    {
+        var startX = scroller.Offset.X;
+        var delta = targetX - startX;
+        if (Math.Abs(delta) < 1) return;
+
+        var sw = Stopwatch.StartNew();
+        const double durationMs = 240.0;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        timer.Tick += (_, _) =>
+        {
+            var t = Math.Clamp(sw.Elapsed.TotalMilliseconds / durationMs, 0.0, 1.0);
+            var eased = 1.0 - Math.Pow(1.0 - t, 3); // CubicEaseOut
+            scroller.Offset = new Vector(startX + delta * eased, scroller.Offset.Y);
+            if (t >= 1.0) timer.Stop();
+        };
+        timer.Start();
+    }
+
     public static async Task LaunchTorrentPreloadAsync(
         TopLevel? owner,
         PrismContainer container,
@@ -281,7 +300,13 @@ public static class UiFactory
         int cardId,
         MediaType mediaType,
         string? posterPath,
-        Action<string, string, PlaybackQueueContext> onPlay)
+        Action<string, string, PlaybackQueueContext> onPlay,
+        string? mediaTitle = null,
+        string? year = null,
+        double voteAverage = 0,
+        string? pgRating = null,
+        int runtimeMinutes = 0,
+        string? externalRatingSummary = null)
     {
         var file = torr.Files[fileIndex];
         var queueItems = torr.Files.Select(f => new PlaybackEpisodeItem(
@@ -291,7 +316,19 @@ public static class UiFactory
             Episode: f.Episode ?? 0,
             FileIndex: f.Id)).ToList();
 
-        var queueCtx = new PlaybackQueueContext(torr.Hash, queueItems, fileIndex, cardId, mediaType, posterPath);
+        var queueCtx = new PlaybackQueueContext(
+            torr.Hash,
+            queueItems,
+            fileIndex,
+            cardId,
+            mediaType,
+            posterPath,
+            mediaTitle,
+            year,
+            voteAverage,
+            pgRating,
+            runtimeMinutes,
+            externalRatingSummary);
         var streamUrl = queueItems[fileIndex].StreamUrl;
 
         _ = container.TorrServer.MarkViewedAsync(torr.Hash, file.Id);

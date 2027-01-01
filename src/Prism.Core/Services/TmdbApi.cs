@@ -327,13 +327,26 @@ public sealed partial class TmdbApi
 
         var genres = obj.Arr("genres")?.Select(g => g?.Str("name")).Where(n => !string.IsNullOrWhiteSpace(n)).Cast<string>().ToList() ?? new List<string>();
         var countries = obj.Arr("production_countries")?.Select(c => c?.Str("name")).Where(n => !string.IsNullOrWhiteSpace(n)).Cast<string>().ToList() ?? new List<string>();
+        var studios = obj.Arr("production_companies")?.Select(c => c?.Str("name")).Where(n => !string.IsNullOrWhiteSpace(n)).Cast<string>().Take(4).ToList() ?? new List<string>();
         var pg = ExtractPgRating(obj, mediaType);
         var runtime = obj.Int("runtime") ?? obj.Arr("episode_run_time")?.FirstOrDefault()?.GetValue<int?>() ?? 0;
+        var releaseFull = obj.Str(mediaType == MediaType.Tv ? "first_air_date" : "release_date") ?? "";
+        var status = obj.Str("status") ?? "";
+        var budget = obj.Long("budget") ?? 0L;
+        var revenue = obj.Long("revenue") ?? 0L;
+        var seasonsCount = obj.Int("number_of_seasons") ?? 0;
+        var episodesCount = obj.Int("number_of_episodes") ?? 0;
 
         var crew = cTask.Result?.Arr("crew");
         var directors = crew?.Where(c => string.Equals(c?.Str("job"), "Director", StringComparison.OrdinalIgnoreCase))
-            .Select(c => new PersonSummary(c?.Int("id") ?? 0, c?.Str("name") ?? "", "Режиссёр", c?.Str("profile_path")))
+            .Select(c => new PersonSummary(c?.Int("id") ?? 0, c?.Str("name") ?? "", "Director", c?.Str("profile_path")))
             .Where(p => p.Id > 0).ToList() ?? new List<PersonSummary>();
+        if (directors.Count == 0 && mediaType == MediaType.Tv)
+        {
+            directors = obj.Arr("created_by")?
+                .Select(c => new PersonSummary(c?.Int("id") ?? 0, c?.Str("name") ?? "", "Creator", c?.Str("profile_path")))
+                .Where(p => p.Id > 0).ToList() ?? new List<PersonSummary>();
+        }
 
         var cast = cTask.Result?.Arr("cast")?.Take(30)
             .Select(c => new PersonSummary(c?.Int("id") ?? 0, c?.Str("name") ?? "", c?.Str("character") ?? "", c?.Str("profile_path")))
@@ -374,6 +387,13 @@ public sealed partial class TmdbApi
             Item = item,
             Tagline = obj.Str("tagline") ?? "",
             RuntimeMinutes = runtime,
+            ReleaseDateFull = releaseFull,
+            Status = status,
+            Budget = budget,
+            Revenue = revenue,
+            SeasonsCount = seasonsCount > 0 ? seasonsCount : seasons.Count,
+            EpisodesCount = episodesCount,
+            Studios = studios,
             Genres = genres,
             Countries = countries,
             PgRating = pg,

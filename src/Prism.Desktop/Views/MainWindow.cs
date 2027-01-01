@@ -145,14 +145,7 @@ public sealed class MainWindow : AppWindow
         {
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Stretch,
-            PageTransition = new CompositePageTransition
-            {
-                PageTransitions =
-                {
-                    new CrossFade(TimeSpan.FromMilliseconds(200)),
-                    new PageSlide(TimeSpan.FromMilliseconds(200), PageSlide.SlideAxis.Vertical)
-                }
-            }
+            PageTransition = new CrossFade(TimeSpan.FromMilliseconds(220))
         };
 
         var s0 = Prism.Core.I18n.L10n.Current;
@@ -486,7 +479,7 @@ public sealed class MainWindow : AppWindow
                 NavigateTo(() => new AccountView(_c), pushBack: false, navTag: "account");
                 break;
             case "settings":
-                NavigateTo(() => new SettingsView(_c, RefreshTheme, res => _ = ShowUpdateDialogAsync(res), _images), pushBack: false, navTag: "settings");
+                NavigateTo(() => new SettingsView(_c, RefreshTheme, res => _ = ShowUpdateDialogAsync(res), _images, _discord), pushBack: false, navTag: "settings");
                 break;
         }
     }
@@ -528,7 +521,8 @@ public sealed class MainWindow : AppWindow
                 onOpenDownloads: () => NavigateTo(
                     () => new DownloadsView(_c, _images, OpenDetailById, OpenPlayer),
                     pushBack: true,
-                    navTag: "downloads")),
+                    navTag: "downloads"),
+                onSearchPerson: name => NavigateTo(() => CreateSearchView(name), pushBack: true, navTag: "search")),
             pushBack: true);
     }
 
@@ -594,10 +588,21 @@ public sealed class MainWindow : AppWindow
     public void OpenPlayer(string url, string title, PlaybackQueueContext queue)
     {
         var s = _c.SettingsRepo.CurrentSettings;
-        if (s.UseExternalPlayer && ExternalPlayerService.Launch(url, title, s.ExternalPlayerPath))
+        var displayTitle = !string.IsNullOrWhiteSpace(queue.MediaTitle) ? queue.MediaTitle! : title;
+        if (s.UseExternalPlayer && ExternalPlayerService.Launch(url, displayTitle, s.ExternalPlayerPath))
         {
-            ShowToast(Prism.Core.I18n.L10n.T($"Запуск во внешнем плеере: {title}", $"Запуск у зовнішньому плеєрі: {title}", $"Opening in external player: {title}"));
-            _discord.SetWatching(title);
+            ShowToast(Prism.Core.I18n.L10n.T($"Запуск во внешнем плеере: {displayTitle}", $"Запуск у зовнішньому плеєрі: {displayTitle}", $"Opening in external player: {displayTitle}"));
+            var posterUrl = string.IsNullOrWhiteSpace(queue.PosterPath) ? null : TmdbApi.ImageUrl(queue.PosterPath, "w500", s);
+            _discord.SetWatching(new DiscordWatchInfo(
+                Title: displayTitle,
+                Year: queue.Year,
+                PosterUrl: posterUrl,
+                VoteAverage: queue.VoteAverage,
+                ExternalRatingSummary: queue.ExternalRatingSummary,
+                PgRating: queue.PgRating,
+                RuntimeMinutes: queue.RuntimeMinutes,
+                CardId: queue.CardId,
+                MediaType: queue.MediaType), force: true);
             return;
         }
 
@@ -619,7 +624,7 @@ public sealed class MainWindow : AppWindow
         _playerOverlay.IsVisible = true;
         _nav.IsVisible = false;
         _titleSearchBox.IsVisible = false;
-        _headerTitleTxt.Text = $"Prism  •  {title}";
+        _headerTitleTxt.Text = $"Prism  •  {displayTitle}";
         _backBtn.IsEnabled = true;
     }
 

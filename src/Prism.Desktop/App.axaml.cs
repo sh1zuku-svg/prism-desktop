@@ -44,7 +44,7 @@ public sealed partial class App : Application
             Prism.Core.I18n.L10n.SetLanguage(s.AppLanguage);
             WindowsThemeManager.ApplyToApp(this, s);
             _smtc.Initialize(s.WindowsSmtcEnabled);
-            _discord.SetEnabled(s.DiscordRichPresenceEnabled);
+            _discord.Configure(s.DiscordRichPresenceEnabled, s.DiscordApplicationId);
             _discord.SetBrowsing(Prism.Core.I18n.L10n.T("Запуск Prism", "Запуск Prism", "Starting Prism"));
 
             _mainWindow = new MainWindow(_container, _images, _pluginBridge, _smtc, _discord);
