@@ -14,6 +14,11 @@ using Prism.Desktop.Services;
 
 namespace Prism.Desktop.Views;
 
+public sealed record LabeledOption<T>(T Value, string Label)
+{
+    public override string ToString() => Label;
+}
+
 public static class UiFactory
 {
     public static Button CreateMediaCard(
@@ -21,7 +26,7 @@ public static class UiFactory
         AppSettings settings,
         AsyncImageService images,
         Action<MediaItem> onClick,
-        double width = 156)
+        double width = 160)
     {
         var img = new Image
         {
@@ -30,7 +35,7 @@ public static class UiFactory
             Stretch = Stretch.UniformToFill
         };
         var posterUrl = TmdbApi.ImageUrl(item.PosterPath, settings.PosterSize, settings);
-        images.Bind(img, posterUrl, 320);
+        images.Bind(img, posterUrl, 340);
 
         var imgBox = new Grid
         {
@@ -44,32 +49,35 @@ public static class UiFactory
         {
             Orientation = Orientation.Horizontal,
             Spacing = 4,
-            Margin = new Thickness(6),
+            Margin = new Thickness(7),
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top
         };
 
         if (item.VoteAverage > 0.1)
         {
-            overlayStack.Children.Add(Badge($"★ {item.VoteAverage:0.0}", "#CC12141A", "#F5B841"));
+            overlayStack.Children.Add(Badge($"★ {item.VoteAverage:0.0}", "#D911131A", "#F5B841"));
         }
         if (settings.ShowCardQuality && !string.IsNullOrWhiteSpace(item.ReleaseQuality))
         {
-            overlayStack.Children.Add(Badge(item.ReleaseQuality.ToUpperInvariant(), "#CC1B3A57", "#90CAF9"));
+            overlayStack.Children.Add(Badge(item.ReleaseQuality.ToUpperInvariant(), "#D91B3A57", "#90CAF9"));
         }
         if (item.MediaType == MediaType.Tv)
         {
-            overlayStack.Children.Add(Badge("TV", "#CC2E1D47", "#CE93D8"));
+            overlayStack.Children.Add(Badge("TV", "#D9331E54", "#D8B4FE"));
         }
         imgBox.Children.Add(overlayStack);
 
         var roundedImg = new Border
         {
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(10),
             ClipToBounds = true,
-            Background = new SolidColorBrush(Color.Parse("#1A1D24")),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            Background = new SolidColorBrush(Color.Parse("#181B24")),
             Child = imgBox
         };
+        roundedImg.Classes.Add("card-frame");
 
         var titleBlock = new TextBlock
         {
@@ -112,8 +120,8 @@ public static class UiFactory
     public static Border Badge(string text, string bgHex, string fgHex = "#FFFFFF") => new()
     {
         Background = new SolidColorBrush(Color.Parse(bgHex)),
-        CornerRadius = new CornerRadius(5),
-        Padding = new Thickness(6, 2),
+        CornerRadius = new CornerRadius(6),
+        Padding = new Thickness(7, 3),
         Child = new TextBlock
         {
             Text = text,
@@ -123,14 +131,56 @@ public static class UiFactory
         }
     };
 
-    public static Border SurfaceCard(Control child, double cornerRadius = 10, double padding = 14) => new()
+    public static Border SurfaceCard(Control child, double cornerRadius = 12, double padding = 16) => new()
     {
-        Background = new SolidColorBrush(Color.FromArgb(40, 128, 134, 150)),
-        BorderBrush = new SolidColorBrush(Color.FromArgb(45, 255, 255, 255)),
+        Background = new SolidColorBrush(Color.FromArgb(38, 120, 128, 148)),
+        BorderBrush = new SolidColorBrush(Color.FromArgb(36, 255, 255, 255)),
         BorderThickness = new Thickness(1),
         CornerRadius = new CornerRadius(cornerRadius),
         Padding = new Thickness(padding),
         Child = child
+    };
+
+    public static Control SettingRow(string title, string? subtitle, Control rightControl)
+    {
+        var left = new StackPanel
+        {
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 16, 0),
+            Children = { new TextBlock { Text = title, FontWeight = FontWeight.Medium, FontSize = 14 } }
+        };
+        if (!string.IsNullOrWhiteSpace(subtitle))
+        {
+            left.Children.Add(new TextBlock
+            {
+                Text = subtitle,
+                FontSize = 12,
+                Opacity = 0.68,
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        rightControl.VerticalAlignment = VerticalAlignment.Center;
+        rightControl.HorizontalAlignment = HorizontalAlignment.Right;
+
+        var grid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Margin = new Thickness(0, 6)
+        };
+        Grid.SetColumn(left, 0);
+        Grid.SetColumn(rightControl, 1);
+        grid.Children.Add(left);
+        grid.Children.Add(rightControl);
+        return grid;
+    }
+
+    public static Border Divider() => new()
+    {
+        Height = 1,
+        Margin = new Thickness(0, 4),
+        Background = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255))
     };
 
     public static Control BuildCarousel(
@@ -144,7 +194,8 @@ public static class UiFactory
         var rowPanel = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 12
+            Spacing = 14,
+            Margin = new Thickness(0, 2, 0, 18) // Reserve clearance so scrollbar never cuts card year text
         };
         foreach (var item in items)
         {
@@ -158,24 +209,36 @@ public static class UiFactory
             Content = rowPanel
         };
 
+        var prevBtn = new Button { Content = "‹", Width = 30, Height = 28, Padding = new Thickness(0), CornerRadius = new CornerRadius(6) };
+        var nextBtn = new Button { Content = "›", Width = 30, Height = 28, Padding = new Thickness(0), CornerRadius = new CornerRadius(6) };
+        prevBtn.Click += (_, _) => scroller.Offset = new Vector(Math.Max(0, scroller.Offset.X - 540), 0);
+        nextBtn.Click += (_, _) => scroller.Offset = new Vector(scroller.Offset.X + 540, 0);
+
+        var rightActions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children = { prevBtn, nextBtn }
+        };
+        if (onMoreClick is not null)
+        {
+            var moreBtn = new Button { Content = "Ещё →", Padding = new Thickness(12, 4) };
+            moreBtn.Click += (_, _) => onMoreClick();
+            rightActions.Children.Add(moreBtn);
+        }
+
         var header = new DockPanel { LastChildFill = false };
         var titleTxt = new TextBlock
         {
             Text = title,
-            FontSize = 18,
+            FontSize = 19,
             FontWeight = FontWeight.SemiBold,
             VerticalAlignment = VerticalAlignment.Center
         };
         DockPanel.SetDock(titleTxt, Dock.Left);
+        DockPanel.SetDock(rightActions, Dock.Right);
         header.Children.Add(titleTxt);
-
-        if (onMoreClick is not null)
-        {
-            var moreBtn = new Button { Content = "Ещё →", Margin = new Thickness(8, 0, 0, 0) };
-            DockPanel.SetDock(moreBtn, Dock.Right);
-            moreBtn.Click += (_, _) => onMoreClick();
-            header.Children.Add(moreBtn);
-        }
+        header.Children.Add(rightActions);
 
         return new StackPanel
         {

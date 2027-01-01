@@ -30,6 +30,12 @@ public sealed class DetailView : UserControl
     private MediaDetail? _detail;
     private int _selectedSeason = 1;
 
+    private readonly Action _pluginChangedHandler;
+    private readonly Action _downloadsChangedHandler;
+    private ExternalRatings? _cachedRatings;
+    private IReadOnlyList<ReactionItem>? _cachedReactions;
+    private IReadOnlyList<CommentItem>? _cachedComments;
+
     public DetailView(
         PrismContainer container,
         AsyncImageService images,
@@ -53,7 +59,7 @@ public sealed class DetailView : UserControl
         _onPlay = onPlay;
         _onOpenDownloads = onOpenDownloads;
 
-        var backBtn = new Button { Content = "← Назад", Margin = new Thickness(24, 12, 0, 0) };
+        var backBtn = new Button { Content = "← Назад", Margin = new Thickness(24, 14, 0, 0) };
         backBtn.Click += (_, _) => _onBack();
 
         Content = new ScrollViewer
@@ -65,19 +71,16 @@ public sealed class DetailView : UserControl
             }
         };
 
-        _plugins.StateChanged += OnPluginStateChanged;
-        _container.DownloadManager.DownloadsChanged += OnDownloadsChanged;
+        _pluginChangedHandler = () => { if (_detail is not null) Dispatcher.UIThread.Post(() => _ = RenderAsync()); };
+        _downloadsChangedHandler = () => { if (_detail is not null) Dispatcher.UIThread.Post(() => _ = RenderAsync()); };
+        _plugins.StateChanged += _pluginChangedHandler;
+        _container.DownloadManager.DownloadsChanged += _downloadsChangedHandler;
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _plugins.StateChanged -= _pluginChangedHandler;
+            _container.DownloadManager.DownloadsChanged -= _downloadsChangedHandler;
+        };
         _ = LoadAsync();
-    }
-
-    private void OnPluginStateChanged()
-    {
-        if (_detail is not null) Dispatcher.UIThread.Post(() => _ = RenderAsync());
-    }
-
-    private void OnDownloadsChanged()
-    {
-        if (_detail is not null) Dispatcher.UIThread.Post(() => _ = RenderAsync());
     }
 
     private async Task LoadAsync()
@@ -88,6 +91,16 @@ public sealed class DetailView : UserControl
         {
             _plugins.DispatchCardOpened(_detail.Item);
             if (_detail.Seasons.Count > 0) _selectedSeason = _detail.Seasons[0].SeasonNumber;
+
+            var d = _detail;
+            var tRatings = _container.Ratings.FetchRatingsAsync(d.Item.Id, d.Item.MediaType, d.Item.ImdbId, d.Item.ImdbRating, d.Item.KpRating);
+            var tReact = _container.Cub.LoadReactionsAsync(d.Item.MediaType, d.Item.Id);
+            var tComm = _container.Cub.LoadCommentsAsync(d.Item.MediaType, d.Item.Id);
+            await Task.WhenAll(tRatings, tReact, tComm);
+            _cachedRatings = tRatings.Result;
+            _cachedReactions = tReact.Result;
+            _cachedComments = tComm.Result;
+
             await RenderAsync();
         }
         else
@@ -101,22 +114,34 @@ public sealed class DetailView : UserControl
         Dispatcher.UIThread.Post(() => _loading.IsVisible = false);
     }
 
-    private async Task RenderAsync()
+    private async Task RenderAsync(bool forceRefreshCub = false)
     {
         var d = _detail;
         if (d is null) return;
         var s = _container.SettingsRepo.CurrentSettings;
         var cardKey = $"{d.Item.MediaType.ApiValue()}_{d.Item.Id}";
         var pluginActions = _plugins.CardActionsByKey.TryGetValue(cardKey, out var acts) ? acts : Array.Empty<PluginActionItem>();
-        var cardDownloads = await _container.DownloadManager.GetDownloadsAsync(d.Item.Id);
-        var activeBookmarks = await _container.Database.GetCardBookmarkTypesAsync(d.Item.Id);
-        var timelines = await _container.Database.GetTimelinesForCardAsync(d.Item.Id);
-        var ratings = await _container.Ratings.FetchRatingsAsync(d.Item.Id, d.Item.MediaType, d.Item.ImdbId, d.Item.ImdbRating, d.Item.KpRating);
-        var reactions = await _container.Cub.LoadReactionsAsync(d.Item.MediaType, d.Item.Id);
-        var comments = await _container.Cub.LoadCommentsAsync(d.Item.MediaType, d.Item.Id);
-        var episodes = d.Item.MediaType == MediaType.Tv && d.Seasons.Count > 0
-            ? await _container.Tmdb.LoadSeasonEpisodesAsync(d.Item.Id, _selectedSeason)
-            : Array.Empty<EpisodeInfo>();
+
+        var tDl = _container.DownloadManager.GetDownloadsAsync(d.Item.Id);
+        var tBm = _container.Database.GetCardBookmarkTypesAsync(d.Item.Id);
+        var tTl = _container.Database.GetTimelinesForCardAsync(d.Item.Id);
+        var tEp = d.Item.MediaType == MediaType.Tv && d.Seasons.Count > 0
+            ? _container.Tmdb.LoadSeasonEpisodesAsync(d.Item.Id, _selectedSeason)
+            : Task.FromResult<IReadOnlyList<EpisodeInfo>>(Array.Empty<EpisodeInfo>());
+
+        await Task.WhenAll(tDl, tBm, tTl, tEp);
+        var cardDownloads = tDl.Result;
+        var activeBookmarks = tBm.Result;
+        var timelines = tTl.Result;
+        var episodes = tEp.Result;
+
+        if (forceRefreshCub || _cachedReactions is null)
+        {
+            _cachedReactions = await _container.Cub.LoadReactionsAsync(d.Item.MediaType, d.Item.Id);
+        }
+        var ratings = _cachedRatings ?? new ExternalRatings(null, null);
+        var reactions = _cachedReactions ?? Array.Empty<ReactionItem>();
+        var comments = _cachedComments ?? Array.Empty<CommentItem>();
 
         Dispatcher.UIThread.Post(() =>
         {
@@ -319,7 +344,7 @@ public sealed class DetailView : UserControl
                     rb.Click += async (_, _) =>
                     {
                         await _container.Cub.AddReactionAsync(d.Item.MediaType, d.Item.Id, rt);
-                        await RenderAsync();
+                        await RenderAsync(forceRefreshCub: true);
                     };
                     reactBar.Children.Add(rb);
                 }
@@ -388,8 +413,20 @@ public sealed class TorrentsView : UserControl
     private readonly Action<string, string, PlaybackQueueContext> _onPlay;
 
     private readonly TextBox _queryBox = new() { Watermark = "Название фильма / сериала...", Width = 380 };
-    private readonly ComboBox _qualityFilter = new() { ItemsSource = new[] { "Все качества", "4K", "1080p", "720p" }, SelectedIndex = 0, Width = 140 };
-    private readonly ComboBox _sortBox = new() { ItemsSource = Enum.GetValues<TorrentSort>(), SelectedIndex = 1, Width = 150 };
+    private readonly ComboBox _qualityFilter = new() { ItemsSource = new[] { "Все качества", "4K", "1080p", "720p" }, SelectedIndex = 0, Width = 145 };
+    private readonly ComboBox _sortBox = new()
+    {
+        ItemsSource = new[]
+        {
+            new LabeledOption<TorrentSort>(TorrentSort.Seeders, "По сидам"),
+            new LabeledOption<TorrentSort>(TorrentSort.Popular, "По популярности"),
+            new LabeledOption<TorrentSort>(TorrentSort.Size, "По размеру"),
+            new LabeledOption<TorrentSort>(TorrentSort.Name, "По названию"),
+            new LabeledOption<TorrentSort>(TorrentSort.Tracker, "По трекеру")
+        },
+        SelectedIndex = 0,
+        Width = 175
+    };
     private readonly StackPanel _listPanel = new() { Spacing = 8 };
     private readonly TextBlock _statusTxt = new() { Opacity = 0.8 };
 
@@ -408,6 +445,7 @@ public sealed class TorrentsView : UserControl
         _queryBox.Text = initialQuery;
         var searchBtn = new Button { Content = "Найти", Classes = { "accent" } };
         searchBtn.Click += (_, _) => _ = SearchAsync(_queryBox.Text ?? "");
+        _queryBox.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) _ = SearchAsync(_queryBox.Text ?? ""); };
         _qualityFilter.SelectionChanged += (_, _) => RenderResults();
         _sortBox.SelectionChanged += (_, _) => RenderResults();
 
@@ -422,11 +460,11 @@ public sealed class TorrentsView : UserControl
         {
             Content = new StackPanel
             {
-                Margin = new Thickness(24, 16),
+                Margin = new Thickness(24, 18, 24, 32),
                 Spacing = 12,
                 Children =
                 {
-                    new TextBlock { Text = "Поиск торрентов", FontSize = 22, FontWeight = FontWeight.SemiBold },
+                    new TextBlock { Text = "Поиск торрентов", FontSize = 24, FontWeight = FontWeight.Bold },
                     bar,
                     _statusTxt,
                     _listPanel
@@ -463,7 +501,7 @@ public sealed class TorrentsView : UserControl
             ? _rawResults
             : _rawResults.Where(r => r.Parsed.Quality.Equals(qf, StringComparison.OrdinalIgnoreCase)).ToList();
 
-        var sort = _sortBox.SelectedItem is TorrentSort s ? s : TorrentSort.Seeders;
+        var sort = (_sortBox.SelectedItem as LabeledOption<TorrentSort>)?.Value ?? TorrentSort.Seeders;
         filtered = sort switch
         {
             TorrentSort.Seeders => filtered.OrderByDescending(x => x.Seeders).ToList(),

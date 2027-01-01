@@ -23,6 +23,30 @@ public sealed class AsyncImageService
         Directory.CreateDirectory(_cacheDir);
     }
 
+    public long GetDiskCacheBytes()
+    {
+        try
+        {
+            if (!Directory.Exists(_cacheDir)) return 0;
+            return Directory.EnumerateFiles(_cacheDir).Sum(f => new FileInfo(f).Length);
+        }
+        catch { return 0; }
+    }
+
+    public void ClearCache()
+    {
+        _memCache.Clear();
+        try
+        {
+            if (!Directory.Exists(_cacheDir)) return;
+            foreach (var f in Directory.EnumerateFiles(_cacheDir))
+            {
+                try { File.Delete(f); } catch { }
+            }
+        }
+        catch { }
+    }
+
     public void Bind(Image target, string? url, int decodeWidth = 360)
     {
         if (string.IsNullOrWhiteSpace(url))

@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.0.1 — UI Overhaul, Player Controls & Window Chrome Fixes
+
+### English
+- **Player Controls & Native Window Chrome Fixed:**
+  - Resolved Win32 `libmpv` child `HWND` airspace overlap so top and bottom playback control bars are always visible, crisp, and clickable.
+  - Kept the Windows caption buttons (`Minimize`, `Maximize`, `Close`) in the top-right corner strictly unobstructed in windowed mode during playback.
+  - Added full Win32 video surface interaction (click to focus, double-click to toggle fullscreen, mouse wheel volume control, pure black background erase, and automatic control bar auto-hide in fullscreen).
+- **Redesigned Windows 11 Settings:**
+  - Structured two-column Windows 11 setting rows with clear titles, descriptions, localized dropdown labels, Downloads folder picker, Torrent parser live connection test, and poster cache cleaner.
+- **Home, Catalog & Performance Polish:**
+  - Unified compact 46px titlebar layout eliminating redundant top spacing; added cinematic Hero banner with poster preview and slide switcher; added carousel `‹`/`›` arrow controls and bottom clearance so scrollbars never overlap card text.
+  - Parallelized card metadata fetching in `DetailView` and fixed listener cleanup across all views.
+
+### Українська
+- **Виправлено плеєр та системні кнопки вікна:**
+  - Усунено перекриття елементів керування поверхнею `libmpv` (Win32 `HWND` airspace) — верхня і нижня панелі керування тепер завжди видимі та чуйні.
+  - Кнопки вікна у правому верхньому куті (Згорнути, Розгорнути, Закрити) більше не зникають під час перегляду у віконному режимі.
+  - Додано керування прямо по відео (подвійний клік — повний екран, колесо миші — гучність, автоприховування панелей у повноекранному режимі).
+- **Оновлений інтерфейс налаштувань і каталогу:**
+  - Налаштування оформлено у стилі Windows 11 із двоколонковими рядками, зрозумілими підписами, вибором папки завантажень, тестом парсера торентів та очищенням кешу.
+  - Прибрано зайві відступи у верхній панелі, додано оновлений Hero-банер, стрілки прокрутки каруселей та оптимізовано швидкість завантаження карток.
+
+### Русский
+- **Исправлены плеер и кнопки управления окном:**
+  - Устранено перекрытие интерфейса видеоповерхностью `libmpv` (Win32 `HWND` airspace) — верхняя и нижняя панели управления плеером теперь всегда видны и корректно работают.
+  - Системные кнопки окна в правом верхнем углу (Свернуть, Развернуть, Закрыть) больше не пропадают при включении фильма.
+  - Добавлена прямая работа с видео-областью (двойной клик — полный экран, колесо мыши — громкость, плавное автоскрытие панелей в полноэкранном режиме).
+- **Переработанный дизайн настроек и интерфейса:**
+  - Настройки полностью переделаны в аккуратном стиле Windows 11: двухколоночные строки с описаниями, локализованные списки без технических имён, выбор папки загрузок, проверка парсера торрентов и очистка кэша.
+  - Унифицирован верхний заголовок окна, переработан Hero-баннер, добавлены кнопки прокрутки каруселей и отступы от полос прокрутки, ускорена загрузка карточек и очищены подписки на события.
+
 ## v1.0.0 — Initial Windows Desktop Release
 
 ### English

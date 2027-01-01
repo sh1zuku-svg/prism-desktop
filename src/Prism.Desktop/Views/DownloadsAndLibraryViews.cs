@@ -19,7 +19,9 @@ public sealed class DownloadsView : UserControl
     private readonly Action<string, string, PlaybackQueueContext> _onPlayLocal;
 
     private readonly StackPanel _listPanel = new() { Spacing = 10 };
+    private readonly StackPanel _filtersRow = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
     private readonly TextBlock _storageTxt = new() { FontWeight = FontWeight.SemiBold };
+    private readonly Action _downloadsChangedHandler;
     private string _filter = "ALL"; // ALL | ACTIVE | COMPLETED | FAILED
 
     public DownloadsView(
@@ -52,41 +54,42 @@ public sealed class DownloadsView : UserControl
             Children = { pauseAllBtn, resumeAllBtn, folderBtn, clearBtn }
         };
 
-        var filtersRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var (key, label) in new[] { ("ALL", "Все"), ("ACTIVE", "Активные"), ("COMPLETED", "Готовые"), ("FAILED", "Ошибки") })
-        {
-            var b = new Button { Content = label };
-            var k = key;
-            b.Click += (_, _) => { _filter = k; _ = RefreshAsync(); };
-            filtersRow.Children.Add(b);
-        }
+        RenderFilterPills();
 
         Content = new ScrollViewer
         {
             Content = new StackPanel
             {
-                Margin = new Thickness(24, 16),
+                Margin = new Thickness(24, 18, 24, 32),
                 Spacing = 12,
                 Children =
                 {
-                    new TextBlock { Text = "Менеджер загрузок", FontSize = 22, FontWeight = FontWeight.SemiBold },
-                    UiFactory.SurfaceCard(new DockPanel
-                    {
-                        LastChildFill = false,
-                        Children =
-                        {
-                            _storageTxt
-                        }
-                    }, padding: 12),
+                    new TextBlock { Text = "Менеджер загрузок", FontSize = 24, FontWeight = FontWeight.Bold },
+                    UiFactory.SurfaceCard(_storageTxt, padding: 14),
                     actionsRow,
-                    filtersRow,
+                    _filtersRow,
                     _listPanel
                 }
             }
         };
 
-        _container.DownloadManager.DownloadsChanged += () => Dispatcher.UIThread.Post(() => _ = RefreshAsync());
+        _downloadsChangedHandler = () => Dispatcher.UIThread.Post(() => _ = RefreshAsync());
+        _container.DownloadManager.DownloadsChanged += _downloadsChangedHandler;
+        DetachedFromVisualTree += (_, _) => _container.DownloadManager.DownloadsChanged -= _downloadsChangedHandler;
         _ = RefreshAsync();
+    }
+
+    private void RenderFilterPills()
+    {
+        _filtersRow.Children.Clear();
+        foreach (var (key, label) in new[] { ("ALL", "Все"), ("ACTIVE", "Активные"), ("COMPLETED", "Готовые"), ("FAILED", "Ошибки") })
+        {
+            var b = new Button { Content = label, Classes = { "pill-tab" } };
+            if (_filter == key) b.Classes.Add("accent");
+            var k = key;
+            b.Click += (_, _) => { _filter = k; RenderFilterPills(); _ = RefreshAsync(); };
+            _filtersRow.Children.Add(b);
+        }
     }
 
     public async Task RefreshAsync()
@@ -235,6 +238,8 @@ public sealed class BookmarksView : UserControl
     private readonly Action<MediaItem> _onOpenDetail;
 
     private readonly WrapPanel _grid = new() { Orientation = Orientation.Horizontal };
+    private readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 14) };
+    private readonly Action _bookmarksChangedHandler;
     private string _activeType = BookmarkTypes.Favorite;
 
     public BookmarksView(PrismContainer container, AsyncImageService images, Action<MediaItem> onOpenDetail)
@@ -243,14 +248,7 @@ public sealed class BookmarksView : UserControl
         _images = images;
         _onOpenDetail = onOpenDetail;
 
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var (key, label) in BookmarkTypes.UserCategories.Append((BookmarkTypes.History, "История")))
-        {
-            var btn = new Button { Content = label };
-            var k = key;
-            btn.Click += (_, _) => { _activeType = k; _ = LoadAsync(); };
-            tabs.Children.Add(btn);
-        }
+        RenderCategoryTabs();
 
         var clearHistBtn = new Button { Content = "Очистить категорию" };
         clearHistBtn.Click += async (_, _) =>
@@ -259,27 +257,45 @@ public sealed class BookmarksView : UserControl
             await LoadAsync();
         };
 
+        var headerDock = new DockPanel { LastChildFill = false };
+        var titleBlock = new TextBlock { Text = "Закладки и История", FontSize = 24, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(titleBlock, Dock.Left);
+        DockPanel.SetDock(clearHistBtn, Dock.Right);
+        headerDock.Children.Add(titleBlock);
+        headerDock.Children.Add(clearHistBtn);
+
         Content = new ScrollViewer
         {
             Content = new StackPanel
             {
-                Margin = new Thickness(24, 16),
+                Margin = new Thickness(24, 18, 24, 32),
                 Spacing = 12,
                 Children =
                 {
-                    new DockPanel
-                    {
-                        LastChildFill = false,
-                        Children = { new TextBlock { Text = "Закладки и История", FontSize = 22, FontWeight = FontWeight.SemiBold }, clearHistBtn }
-                    },
-                    new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, Content = tabs },
+                    headerDock,
+                    new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, Content = _tabs },
                     _grid
                 }
             }
         };
 
-        _container.Repository.BookmarksChanged += () => Dispatcher.UIThread.Post(() => _ = LoadAsync());
+        _bookmarksChangedHandler = () => Dispatcher.UIThread.Post(() => _ = LoadAsync());
+        _container.Repository.BookmarksChanged += _bookmarksChangedHandler;
+        DetachedFromVisualTree += (_, _) => _container.Repository.BookmarksChanged -= _bookmarksChangedHandler;
         _ = LoadAsync();
+    }
+
+    private void RenderCategoryTabs()
+    {
+        _tabs.Children.Clear();
+        foreach (var (key, label) in BookmarkTypes.UserCategories.Append((BookmarkTypes.History, "История")))
+        {
+            var btn = new Button { Content = label, Classes = { "pill-tab" } };
+            if (_activeType == key) btn.Classes.Add("accent");
+            var k = key;
+            btn.Click += (_, _) => { _activeType = k; RenderCategoryTabs(); _ = LoadAsync(); };
+            _tabs.Children.Add(btn);
+        }
     }
 
     private async Task LoadAsync()
@@ -501,7 +517,8 @@ public sealed class ExtensionsView : UserControl
     private readonly StackPanel _installedPanel = new() { Spacing = 8 };
     private readonly StackPanel _storePanel = new() { Spacing = 8 };
     private readonly StackPanel _settingsPanel = new() { Spacing = 8 };
-    private readonly TextBox _logsBox = new() { IsReadOnly = true, AcceptsReturn = true, Height = 260 };
+    private readonly TextBox _logsBox = new() { IsReadOnly = true, AcceptsReturn = true };
+    private readonly Action _stateChangedHandler;
 
     public ExtensionsView(PrismContainer container, PluginBridgeDesktop plugins, Func<IntPtr> hwndProvider)
     {
@@ -509,7 +526,7 @@ public sealed class ExtensionsView : UserControl
         _plugins = plugins;
         _hwndProvider = hwndProvider;
 
-        var urlBox = new TextBox { Watermark = "https://.../plugin.js", Width = 440 };
+        var urlBox = new TextBox { Watermark = "https://.../plugin.js", Width = 460 };
         var addBtn = new Button { Content = "+ Установить", Classes = { "accent" } };
         addBtn.Click += async (_, _) =>
         {
@@ -522,28 +539,36 @@ public sealed class ExtensionsView : UserControl
 
         var tabs = new TabControl
         {
+            Margin = new Thickness(0, 4, 0, 0),
             Items =
             {
-                new TabItem { Header = "Установленные", Content = new ScrollViewer { MaxHeight = 460, Content = _installedPanel } },
-                new TabItem { Header = "Магазин CUB", Content = new ScrollViewer { MaxHeight = 460, Content = _storePanel } },
-                new TabItem { Header = "Настройки плагинов", Content = new ScrollViewer { MaxHeight = 460, Content = _settingsPanel } },
+                new TabItem { Header = "Установленные", Content = new ScrollViewer { Content = _installedPanel } },
+                new TabItem { Header = "Магазин CUB", Content = new ScrollViewer { Content = _storePanel } },
+                new TabItem { Header = "Настройки плагинов", Content = new ScrollViewer { Content = _settingsPanel } },
                 new TabItem { Header = "Журнал JS", Content = _logsBox }
             }
         };
 
-        Content = new StackPanel
-        {
-            Margin = new Thickness(24, 16),
-            Spacing = 12,
-            Children =
-            {
-                new TextBlock { Text = "Расширения и JS-плагины (WebView2)", FontSize = 22, FontWeight = FontWeight.SemiBold },
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { urlBox, addBtn } },
-                tabs
-            }
-        };
+        var header = new TextBlock { Text = "Расширения и JS-плагины", FontSize = 24, FontWeight = FontWeight.Bold };
+        var addBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { urlBox, addBtn } };
 
-        _plugins.StateChanged += () => Dispatcher.UIThread.Post(RenderPluginSettingsAndLogs);
+        var grid = new Grid
+        {
+            Margin = new Thickness(24, 18, 24, 24),
+            RowDefinitions = new RowDefinitions("Auto,Auto,*")
+        };
+        Grid.SetRow(header, 0);
+        Grid.SetRow(addBar, 1);
+        addBar.Margin = new Thickness(0, 12, 0, 8);
+        Grid.SetRow(tabs, 2);
+        grid.Children.Add(header);
+        grid.Children.Add(addBar);
+        grid.Children.Add(tabs);
+        Content = grid;
+
+        _stateChangedHandler = () => Dispatcher.UIThread.Post(RenderPluginSettingsAndLogs);
+        _plugins.StateChanged += _stateChangedHandler;
+        DetachedFromVisualTree += (_, _) => _plugins.StateChanged -= _stateChangedHandler;
         _ = RefreshAsync();
         _ = LoadStoreAsync();
     }

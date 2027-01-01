@@ -377,8 +377,18 @@ public sealed class MpvEngine : IDisposable
 
 public sealed class MpvVideoHost : NativeControlHost
 {
+    private delegate IntPtr WndProcDelegate(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    private WndProcDelegate? _wndProcDelegate;
+    private IntPtr _prevWndProc;
+    private long _lastClickTick;
+
     public IntPtr NativeWindowHandle { get; private set; }
     public event Action<IntPtr>? HandleCreated;
+    public event Action? VideoClicked;
+    public event Action? VideoDoubleClicked;
+    public event Action? VideoPointerMoved;
+    public event Action<double>? VideoWheel;
 
     protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
     {
@@ -386,6 +396,7 @@ public sealed class MpvVideoHost : NativeControlHost
         {
             var hwnd = CreateWin32Child(parent.Handle);
             NativeWindowHandle = hwnd;
+            AttachSubclass(hwnd);
             HandleCreated?.Invoke(hwnd);
             return new PlatformHandle(hwnd, "HWND");
         }
@@ -396,27 +407,105 @@ public sealed class MpvVideoHost : NativeControlHost
     {
         if (OperatingSystem.IsWindows() && control.Handle != IntPtr.Zero)
         {
+            if (_prevWndProc != IntPtr.Zero)
+            {
+                try { SetWindowLongPtrW(control.Handle, -4, _prevWndProc); } catch { }
+                _prevWndProc = IntPtr.Zero;
+            }
+            _wndProcDelegate = null;
             DestroyWindow(control.Handle);
         }
         NativeWindowHandle = IntPtr.Zero;
         base.DestroyNativeControlCore(control);
     }
 
+    private void AttachSubclass(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            _wndProcDelegate = CustomWndProc;
+            var ptr = Marshal.GetFunctionPointerForDelegate(_wndProcDelegate);
+            _prevWndProc = SetWindowLongPtrW(hwnd, -4 /* GWLP_WNDPROC */, ptr);
+        }
+        catch { /* fallback without subclass */ }
+    }
+
+    private IntPtr CustomWndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
+    {
+        const uint wmEraseBkgnd = 0x0014;
+        const uint wmNcHitTest = 0x0084;
+        const uint wmMouseMove = 0x0200;
+        const uint wmLButtonDown = 0x0201;
+        const uint wmLButtonDblClk = 0x0203;
+        const uint wmMouseWheel = 0x020A;
+
+        switch (msg)
+        {
+            case wmNcHitTest:
+                return (IntPtr)1; // HTCLIENT so Static child receives mouse move/click/wheel
+
+            case wmEraseBkgnd:
+                if (GetClientRect(hwnd, out var rect))
+                {
+                    var blackBrush = GetStockObject(4 /* BLACK_BRUSH */);
+                    FillRect(wParam, ref rect, blackBrush);
+                    return (IntPtr)1;
+                }
+                break;
+
+            case wmMouseMove:
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => VideoPointerMoved?.Invoke());
+                break;
+
+            case wmLButtonDown:
+                var now = Environment.TickCount64;
+                var isDbl = (now - _lastClickTick) <= 360;
+                _lastClickTick = isDbl ? 0 : now;
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (isDbl) VideoDoubleClicked?.Invoke();
+                    else VideoClicked?.Invoke();
+                });
+                return IntPtr.Zero;
+
+            case wmLButtonDblClk:
+                _lastClickTick = 0;
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => VideoDoubleClicked?.Invoke());
+                return IntPtr.Zero;
+
+            case wmMouseWheel:
+                var rawDelta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
+                var notches = rawDelta / 120.0;
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => VideoWheel?.Invoke(notches));
+                return IntPtr.Zero;
+        }
+
+        return _prevWndProc != IntPtr.Zero
+            ? CallWindowProcW(_prevWndProc, hwnd, msg, wParam, lParam)
+            : DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
     private static IntPtr CreateWin32Child(IntPtr parent)
     {
         const uint wsChild = 0x40000000;
         const uint wsVisible = 0x10000000;
+        const uint wsClipSiblings = 0x04000000;
+        const uint ssNotify = 0x00000100;
         return CreateWindowExW(
             0,
             "Static",
             "",
-            wsChild | wsVisible,
+            wsChild | wsVisible | wsClipSiblings | ssNotify,
             0, 0, 640, 360,
             parent,
             IntPtr.Zero,
             IntPtr.Zero,
             IntPtr.Zero);
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr CreateWindowExW(
@@ -425,4 +514,22 @@ public sealed class MpvVideoHost : NativeControlHost
 
     [DllImport("user32.dll")]
     private static extern bool DestroyWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SetWindowLongPtrW(IntPtr hwnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr CallWindowProcW(IntPtr lpPrevWndFunc, IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr DefWindowProcW(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(IntPtr hwnd, out RECT lpRect);
+
+    [DllImport("user32.dll")]
+    private static extern int FillRect(IntPtr hDC, ref RECT lprc, IntPtr hbr);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr GetStockObject(int fnObject);
 }

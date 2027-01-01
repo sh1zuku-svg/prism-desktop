@@ -80,10 +80,15 @@ public static class WindowsThemeManager
     public static void ApplyToWindow(Window window, AppSettings settings)
     {
         var style = settings.VisualStyle;
+        var isDark = settings.ThemeMode == ThemeMode.Dark || style == DesktopVisualStyle.PrismCinema ||
+                     (settings.ThemeMode == ThemeMode.System && window.ActualThemeVariant == ThemeVariant.Dark);
+        var solidFallback = new SolidColorBrush(Color.Parse(isDark ? "#111319" : "#F3F4F8"));
+
         if (style == DesktopVisualStyle.PrismCinema)
         {
-            window.TransparencyLevelHint = new[] { WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.None };
+            window.TransparencyLevelHint = new[] { WindowTransparencyLevel.None };
             window.Background = new SolidColorBrush(Color.Parse("#0E1016"));
+            TryApplyDwmWindowCorner(window, rounded: IsWindows11);
             return;
         }
 
@@ -96,7 +101,9 @@ public static class WindowsThemeManager
                 WindowTransparencyLevel.AcrylicBlur,
                 WindowTransparencyLevel.None
             };
-            window.Background = Brushes.Transparent;
+            window.Background = window.ActualTransparencyLevel == WindowTransparencyLevel.None
+                ? solidFallback
+                : Brushes.Transparent;
             TryApplyDwmWindowCorner(window, rounded: true);
         }
         else
@@ -107,7 +114,9 @@ public static class WindowsThemeManager
                 WindowTransparencyLevel.Blur,
                 WindowTransparencyLevel.None
             };
-            window.Background = Brushes.Transparent;
+            window.Background = window.ActualTransparencyLevel == WindowTransparencyLevel.None
+                ? solidFallback
+                : Brushes.Transparent;
             TryApplyDwmWindowCorner(window, rounded: false);
         }
     }

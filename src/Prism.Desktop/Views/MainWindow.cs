@@ -4,7 +4,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using FluentAvalonia.UI.Controls;
 using FluentAvalonia.UI.Windowing;
@@ -26,6 +25,9 @@ public sealed class MainWindow : AppWindow
 
     private readonly NavigationView _nav;
     private readonly ContentControl _contentHost;
+    private readonly Grid _titleBarRow;
+    private readonly Button _backBtn;
+    private readonly TextBlock _headerTitleTxt;
     private readonly Grid _playerOverlay;
     private readonly Border _toastBanner;
     private readonly TextBlock _toastText;
@@ -57,8 +59,8 @@ public sealed class MainWindow : AppWindow
         _discord = discord;
 
         Title = "Prism";
-        Width = 1320;
-        Height = 840;
+        Width = 1340;
+        Height = 860;
         MinWidth = 960;
         MinHeight = 640;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -73,6 +75,7 @@ public sealed class MainWindow : AppWindow
 
         TitleBar.ExtendsContentIntoTitleBar = true;
         TitleBar.TitleBarHitTestType = TitleBarHitTestType.Complex;
+        TitleBar.Height = 46;
 
         _downloadsBadge = new InfoBadge { Value = 0, IsVisible = false };
         _torrDot = new Border
@@ -87,17 +90,40 @@ public sealed class MainWindow : AppWindow
         {
             Text = "TorrServer",
             FontSize = 11,
-            Opacity = 0.78,
+            Opacity = 0.85,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        _backBtn = new Button
+        {
+            Content = "←",
+            Width = 34,
+            Height = 30,
+            Padding = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            IsEnabled = false,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(6)
+        };
+        _backBtn.Click += (_, _) => GoBack();
+
+        _headerTitleTxt = new TextBlock
+        {
+            Text = "Prism",
+            FontSize = 14,
+            FontWeight = FontWeight.SemiBold,
             VerticalAlignment = VerticalAlignment.Center
         };
 
         _titleSearchBox = new TextBox
         {
-            Watermark = "Поиск фильмов, сериалов, персон...",
-            Width = 340,
-            Height = 30,
+            Watermark = "Поиск фильмов, сериалов, персон... (Ctrl+F)",
+            Width = 380,
+            Height = 32,
             FontSize = 12,
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = new CornerRadius(8),
             VerticalAlignment = VerticalAlignment.Center
         };
         _titleSearchBox.KeyDown += (_, e) =>
@@ -105,14 +131,7 @@ public sealed class MainWindow : AppWindow
             if (e.Key == Key.Enter)
             {
                 var q = _titleSearchBox.Text?.Trim();
-                if (!string.IsNullOrWhiteSpace(q))
-                {
-                    NavigateTo(() => CreateSearchView(q), pushBack: true, navTag: "search");
-                }
-                else
-                {
-                    NavigateTo(() => CreateSearchView(null), pushBack: true, navTag: "search");
-                }
+                NavigateTo(() => CreateSearchView(string.IsNullOrWhiteSpace(q) ? null : q), pushBack: true, navTag: "search");
             }
         };
 
@@ -140,33 +159,16 @@ public sealed class MainWindow : AppWindow
         var navAccount = new NavigationViewItem { Content = "Аккаунт CUB", Tag = "account", IconSource = new SymbolIconSource { Symbol = Symbol.Contact } };
         var navSettings = new NavigationViewItem { Content = "Настройки", Tag = "settings", IconSource = new SymbolIconSource { Symbol = Symbol.Settings } };
 
-        var torrStatusPill = new Border
-        {
-            Margin = new Thickness(12, 4, 12, 8),
-            Padding = new Thickness(10, 6),
-            CornerRadius = new CornerRadius(8),
-            Background = new SolidColorBrush(Color.Parse("#18FFFFFF")),
-            Child = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
-                Children = { _torrDot, _torrLabel }
-            }
-        };
-
-        var headerBar = BuildTitleBarHeader();
-
         _nav = new NavigationView
         {
-            IsBackButtonVisible = true,
+            IsBackButtonVisible = false,
             IsBackEnabled = false,
             IsSettingsVisible = false,
             PaneDisplayMode = NavigationViewPaneDisplayMode.Left,
-            OpenPaneLength = 220,
+            OpenPaneLength = 212,
             CompactPaneLength = 52,
-            Header = headerBar,
-            Content = _contentHost,
-            PaneFooter = torrStatusPill
+            Header = null,
+            Content = _contentHost
         };
         _nav.MenuItems.Add(navHome);
         _nav.MenuItems.Add(navCatalog);
@@ -181,8 +183,9 @@ public sealed class MainWindow : AppWindow
         _nav.FooterMenuItems.Add(navSettings);
 
         _nav.ItemInvoked += OnNavItemInvoked;
-        _nav.BackRequested += (_, _) => GoBack();
         _nav.SelectedItem = navHome;
+
+        _titleBarRow = BuildTitleBarRow();
 
         _playerOverlay = new Grid
         {
@@ -212,31 +215,42 @@ public sealed class MainWindow : AppWindow
             Child = _toastText
         };
 
-        Content = new Grid
+        var rootGrid = new Grid
         {
-            Children =
-            {
-                _nav,
-                _playerOverlay,
-                _toastBanner
-            }
+            RowDefinitions = new RowDefinitions("46,*")
         };
+        Grid.SetRow(_titleBarRow, 0);
+        Grid.SetRow(_nav, 1);
+        Grid.SetRow(_playerOverlay, 1);
+        Grid.SetRow(_toastBanner, 1);
+
+        rootGrid.Children.Add(_titleBarRow);
+        rootGrid.Children.Add(_nav);
+        rootGrid.Children.Add(_playerOverlay);
+        rootGrid.Children.Add(_toastBanner);
+
+        Content = rootGrid;
 
         WireEvents();
         RefreshTheme();
         NavigateTo(() => CreateHomeView(), pushBack: false, navTag: "home");
 
         Opened += async (_, _) => await OnWindowOpenedAsync();
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == ActualTransparencyLevelProperty || e.Property == ActualThemeVariantProperty)
+                ApplyBackdropAndStyle();
+        };
         Closing += OnWindowClosing;
         KeyDown += OnGlobalKeyDown;
     }
 
-    private Control BuildTitleBarHeader()
+    private Grid BuildTitleBarRow()
     {
         var logo = new Border
         {
-            Width = 22,
-            Height = 22,
+            Width = 24,
+            Height = 24,
             CornerRadius = new CornerRadius(6),
             Background = new SolidColorBrush(Color.Parse("#F5B841")),
             Child = new TextBlock
@@ -250,33 +264,46 @@ public sealed class MainWindow : AppWindow
             }
         };
 
-        var titleText = new TextBlock
-        {
-            Text = "Prism",
-            FontSize = 14,
-            FontWeight = FontWeight.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-
         var left = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 10,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { logo, titleText }
+            Children = { _backBtn, logo, _headerTitleTxt }
         };
 
+        var torrPill = new Border
+        {
+            Padding = new Thickness(10, 5),
+            CornerRadius = new CornerRadius(14),
+            Background = new SolidColorBrush(Color.Parse("#1AFFFFFF")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#26FFFFFF")),
+            BorderThickness = new Thickness(1),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 7,
+                Children = { _torrDot, _torrLabel }
+            }
+        };
+
+        // Leave 148px on the right strictly clear for native Windows caption buttons (- □ ×)
         var row = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
-            Margin = new Thickness(16, 10, 148, 6),
-            Height = 36
+            Margin = new Thickness(10, 0, 148, 0),
+            Height = 46,
+            Background = Brushes.Transparent
         };
-        row.Children.Add(left);
-
+        Grid.SetColumn(left, 0);
         Grid.SetColumn(_titleSearchBox, 1);
+        Grid.SetColumn(torrPill, 2);
+
         _titleSearchBox.HorizontalAlignment = HorizontalAlignment.Center;
+        row.Children.Add(left);
         row.Children.Add(_titleSearchBox);
+        row.Children.Add(torrPill);
 
         return row;
     }
@@ -334,6 +361,7 @@ public sealed class MainWindow : AppWindow
 
     private async Task CheckUpdatesOnStartupAsync()
     {
+        if (!_c.SettingsRepo.CurrentSettings.AutoCheckUpdates) return;
         var (res, _) = await _c.Updater.CheckForUpdatesAsync();
         if (res is { IsUpdateAvailable: true })
         {
@@ -346,8 +374,8 @@ public sealed class MainWindow : AppWindow
         var status = await _c.TorrServer.CheckStatusAsync();
         var ok = status.Connected;
         _torrDot.Background = new SolidColorBrush(Color.Parse(ok ? "#34D399" : "#F87171"));
-        var mode = _c.SettingsRepo.CurrentSettings.UseEmbeddedTorrServer ? "Встроенный" : "Удалённый";
-        _torrLabel.Text = ok ? $"TorrServer ({mode})" : "TorrServer offline";
+        var mode = _c.SettingsRepo.CurrentSettings.UseEmbeddedTorrServer ? "Локальный" : "Внешний";
+        _torrLabel.Text = ok ? $"TorrServer • {mode}" : "TorrServer выкл";
     }
 
     private async Task UpdateBadgesAsync()
@@ -395,7 +423,7 @@ public sealed class MainWindow : AppWindow
                 NavigateTo(() => new AccountView(_c), pushBack: false, navTag: "account");
                 break;
             case "settings":
-                NavigateTo(() => new SettingsView(_c, RefreshTheme, res => _ = ShowUpdateDialogAsync(res)), pushBack: false, navTag: "settings");
+                NavigateTo(() => new SettingsView(_c, RefreshTheme, res => _ = ShowUpdateDialogAsync(res), _images), pushBack: false, navTag: "settings");
                 break;
         }
     }
@@ -459,7 +487,7 @@ public sealed class MainWindow : AppWindow
 
         _currentFactory = factory;
         _contentHost.Content = factory();
-        _nav.IsBackEnabled = _backStack.Count > 0;
+        _backBtn.IsEnabled = _backStack.Count > 0 || _activePlayer is not null;
 
         if (navTag is not null)
         {
@@ -497,7 +525,7 @@ public sealed class MainWindow : AppWindow
         if (_backStack.Count == 0) return;
         _currentFactory = _backStack.Pop();
         _contentHost.Content = _currentFactory();
-        _nav.IsBackEnabled = _backStack.Count > 0;
+        _backBtn.IsEnabled = _backStack.Count > 0;
     }
 
     public void OpenPlayer(string url, string title, PlaybackQueueContext queue)
@@ -517,6 +545,10 @@ public sealed class MainWindow : AppWindow
         _playerOverlay.Children.Clear();
         _playerOverlay.Children.Add(player);
         _playerOverlay.IsVisible = true;
+        _nav.IsVisible = false;
+        _titleSearchBox.IsVisible = false;
+        _headerTitleTxt.Text = $"Prism  •  {title}";
+        _backBtn.IsEnabled = true;
     }
 
     private void ClosePlayer()
@@ -530,6 +562,13 @@ public sealed class MainWindow : AppWindow
         {
             WindowState = _stateBeforeFullscreen;
         }
+        Grid.SetRow(_playerOverlay, 1);
+        Grid.SetRowSpan(_playerOverlay, 1);
+        _titleBarRow.IsVisible = true;
+        _nav.IsVisible = true;
+        _titleSearchBox.IsVisible = true;
+        _headerTitleTxt.Text = "Prism";
+        _backBtn.IsEnabled = _backStack.Count > 0;
         _discord.SetBrowsing("В каталоге Prism");
     }
 
@@ -538,11 +577,17 @@ public sealed class MainWindow : AppWindow
         if (fullscreen && WindowState != WindowState.FullScreen)
         {
             _stateBeforeFullscreen = WindowState;
+            _titleBarRow.IsVisible = false;
+            Grid.SetRow(_playerOverlay, 0);
+            Grid.SetRowSpan(_playerOverlay, 2);
             WindowState = WindowState.FullScreen;
         }
         else if (!fullscreen && WindowState == WindowState.FullScreen)
         {
             WindowState = _stateBeforeFullscreen;
+            Grid.SetRow(_playerOverlay, 1);
+            Grid.SetRowSpan(_playerOverlay, 1);
+            _titleBarRow.IsVisible = true;
         }
     }
 
@@ -630,12 +675,11 @@ public sealed class MainWindow : AppWindow
                 TextWrapping = TextWrapping.Wrap
             }
         };
-        var progress = new ProgressBar { Minimum = 0, Maximum = 100, IsVisible = false };
 
         var dlg = new ContentDialog
         {
             Title = $"Обновление Prism Desktop {rel.TagName}",
-            Content = new StackPanel { Spacing = 10, Children = { status, notes, progress } },
+            Content = new StackPanel { Spacing = 10, Children = { status, notes } },
             PrimaryButtonText = rel.InstallerDownloadUrl is not null ? "Скачать и установить" : "Открыть GitHub",
             CloseButtonText = "Позже"
         };
@@ -676,9 +720,12 @@ public sealed class MainWindow : AppWindow
     {
         if (e.Key == Key.F && e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
-            _titleSearchBox.Focus();
-            _titleSearchBox.SelectAll();
-            e.Handled = true;
+            if (_activePlayer is null)
+            {
+                _titleSearchBox.Focus();
+                _titleSearchBox.SelectAll();
+                e.Handled = true;
+            }
         }
         else if (e.Key == Key.Escape && _activePlayer is not null)
         {
