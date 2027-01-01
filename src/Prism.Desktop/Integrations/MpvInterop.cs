@@ -564,21 +564,28 @@ public sealed unsafe class MpvEngine : IDisposable
         finally { _rwLock.ExitReadLock(); }
     }
 
-    public void SetAudioBoostDb(float boostDb)
+    public void SetAudioBoostDb(float boostDb) => SetAudioFilters(boostDb, false);
+
+    public void SetAudioFilters(float boostDb, bool nightMode)
     {
         _rwLock.EnterReadLock();
         try
         {
             if (_ctx == IntPtr.Zero) return;
-            if (boostDb <= 0.1f)
-            {
-                MpvNative.SetProperty(_ctx, "af", "");
-            }
-            else
+            var filters = new List<string>();
+            if (nightMode)
+                filters.Add("dynaudnorm=f=150:g=15:p=0.90:m=6.0");
+            if (boostDb > 0.1f)
             {
                 var dbStr = boostDb.ToString("0.0", CultureInfo.InvariantCulture);
-                MpvNative.SetProperty(_ctx, "af", $"lavfi=[volume={dbStr}dB:precision=float,alimiter=limit=0.92]");
+                filters.Add($"volume={dbStr}dB:precision=float");
+                filters.Add("alimiter=limit=0.92");
             }
+
+            if (filters.Count == 0)
+                MpvNative.SetProperty(_ctx, "af", "");
+            else
+                MpvNative.SetProperty(_ctx, "af", $"lavfi=[{string.Join(",", filters)}]");
         }
         finally { _rwLock.ExitReadLock(); }
     }

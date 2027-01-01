@@ -20,6 +20,7 @@ public sealed class PrismContainer : IDisposable
     public AppUpdater Updater { get; }
     public OnlineSubtitleService OnlineSubtitles { get; }
     public SyncBackupService SyncBackup { get; }
+    public TrackerSyncService TrackerSync { get; }
 
     public PlaybackQueueContext? ActivePlaybackQueue { get; set; }
 
@@ -47,6 +48,7 @@ public sealed class PrismContainer : IDisposable
         Updater = new AppUpdater(Http, currentVersion ?? "1.0.0");
         OnlineSubtitles = new OnlineSubtitleService(Http);
         SyncBackup = new SyncBackupService(Database, SettingsRepo);
+        TrackerSync = new TrackerSyncService(Http);
     }
 
     public void Dispose()

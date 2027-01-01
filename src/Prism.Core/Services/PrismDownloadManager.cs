@@ -214,6 +214,18 @@ public sealed class PrismDownloadManager
         return ids;
     }
 
+    public async Task<bool> EnqueueSmartNextIfEligibleAsync(DownloadRequest req)
+    {
+        var s = _settingsRepo.CurrentSettings;
+        if (!s.SmartDownloadsEnabled) return false;
+        var cleanUrl = req.Url.Trim();
+        if (string.IsNullOrWhiteSpace(cleanUrl)) return false;
+        var existing = await _db.FindDownloadByUrlAsync(cleanUrl);
+        if (existing is not null) return false;
+        await EnqueueAsync(req);
+        return true;
+    }
+
     public async Task PauseAsync(long id)
     {
         if (_activeJobs.TryRemove(id, out var cts)) cts.Cancel();
@@ -276,6 +288,28 @@ public sealed class PrismDownloadManager
         }
         await _db.DeleteFinishedAndFailedDownloadsAsync();
         NotifyChanged();
+    }
+
+    public async Task<int> DeleteWatchedAsync(bool deleteFiles = true)
+    {
+        var all = await _db.GetDownloadsAsync();
+        var removed = 0;
+        foreach (var item in all.Where(x => x.Status == DownloadStatus.Completed && x.CardId > 0))
+        {
+            var key = PrismRepository.TimelineKey(item.CardId, item.MediaType, item.Season, item.Episode);
+            var tl = await _db.GetTimelineAsync(key);
+            if (tl is not null && tl.Percent >= 90)
+            {
+                if (deleteFiles && !string.IsNullOrWhiteSpace(item.FilePath))
+                {
+                    try { if (File.Exists(item.FilePath)) File.Delete(item.FilePath); } catch { /* ignore */ }
+                }
+                await _db.DeleteDownloadByIdAsync(item.Id);
+                removed++;
+            }
+        }
+        if (removed > 0) NotifyChanged();
+        return removed;
     }
 
     public DownloadStorageStats ComputeStorageStats(IReadOnlyList<DownloadEntity> items)

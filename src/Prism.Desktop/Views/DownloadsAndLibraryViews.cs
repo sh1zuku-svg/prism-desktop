@@ -48,12 +48,15 @@ public sealed class DownloadsView : UserControl
         var clearBtn = new Button { Content = Prism.Core.I18n.L10n.T("🗑 Очистить готовые", "🗑 Очистити готові", "🗑 Clear completed") };
         clearBtn.Click += async (_, _) => await _container.DownloadManager.ClearCompletedAsync(deleteFiles: false);
 
-        var actionsRow = new StackPanel
+        var delWatchedBtn = new Button { Content = $"🧹 {str.DeleteWatched}" };
+        delWatchedBtn.Click += async (_, _) => await _container.DownloadManager.DeleteWatchedAsync(deleteFiles: true);
+
+        var actionsRow = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Children = { pauseAllBtn, resumeAllBtn, folderBtn, clearBtn }
+            Children = { pauseAllBtn, resumeAllBtn, folderBtn, clearBtn, delWatchedBtn }
         };
+        foreach (Control c in actionsRow.Children) c.Margin = new Thickness(0, 0, 8, 6);
 
         RenderFilterPills();
 
@@ -432,7 +435,7 @@ public sealed class AccountView : UserControl
                 Spacing = 14,
                 Children =
                 {
-                    new TextBlock { Text = Prism.Core.I18n.L10n.T("Аккаунт CUB и Профили", "Акаунт CUB та Профілі", "CUB Account & Profiles"), FontSize = 22, FontWeight = FontWeight.SemiBold },
+                    new TextBlock { Text = Prism.Core.I18n.L10n.T("Аккаунт, Статистика и Трекеры", "Акаунт, Статистика та Трекери", "Account, Watch Stats & Trackers"), FontSize = 22, FontWeight = FontWeight.SemiBold },
                     _body
                 }
             }
@@ -529,6 +532,178 @@ public sealed class AccountView : UserControl
                 }
             }));
         }
+
+        // ---- Watch Statistics Card ----
+        var stats = await _container.Repository.GetWatchStatsAsync();
+        var totalMin = (int)(stats.TotalWatchedMs / 60_000);
+        var hrs = totalMin / 60;
+        var mins = totalMin % 60;
+        var timeFormatted = hrs > 0
+            ? Prism.Core.I18n.L10n.T($"{hrs} ч {mins} м", $"{hrs} год {mins} хв", $"{hrs}h {mins}m")
+            : Prism.Core.I18n.L10n.T($"{mins} мин", $"{mins} хв", $"{mins}m");
+
+        Border StatTile(string value, string label) => new()
+        {
+            Background = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14, 10),
+            MinWidth = 130,
+            Margin = new Thickness(0, 0, 8, 8),
+            Child = new StackPanel
+            {
+                Spacing = 2,
+                Children =
+                {
+                    new TextBlock { Text = value, FontSize = 20, FontWeight = FontWeight.Bold },
+                    new TextBlock { Text = label, FontSize = 12, Opacity = 0.72 }
+                }
+            }
+        };
+
+        var statsTiles = new WrapPanel
+        {
+            Children =
+            {
+                StatTile(timeFormatted, Prism.Core.I18n.L10n.T("Время просмотра", "Час перегляду", "Watch time")),
+                StatTile(stats.CompletedMovies.ToString(), Prism.Core.I18n.L10n.T("Фильмов досмотрено", "Фільмів додивлено", "Movies completed")),
+                StatTile(stats.CompletedEpisodes.ToString(), Prism.Core.I18n.L10n.T("Серий просмотрено", "Серій переглянуто", "Episodes completed")),
+                StatTile(stats.ActiveInProgress.ToString(), Prism.Core.I18n.L10n.T("В процессе", "У процесі", "In progress")),
+                StatTile(stats.BookmarksCount.ToString(), Prism.Core.I18n.L10n.Current.NavBookmarks)
+            }
+        };
+        _body.Children.Add(UiFactory.SurfaceCard(new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = $"📊 {Prism.Core.I18n.L10n.Current.WatchStatsTitle}", FontSize = 16, FontWeight = FontWeight.SemiBold },
+                statsTiles
+            }
+        }));
+
+        // ---- Trakt.tv Tracking & Watchlist Card ----
+        var s = _container.SettingsRepo.CurrentSettings;
+        var traktIdBox = new TextBox { Watermark = "Trakt Client ID", Text = s.TraktClientId, Width = 280 };
+        var traktSecretBox = new TextBox { Watermark = "Trakt Client Secret", Text = s.TraktClientSecret, PasswordChar = '•', Width = 280 };
+        traktIdBox.TextChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { TraktClientId = (traktIdBox.Text ?? "").Trim() });
+        traktSecretBox.TextChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { TraktClientSecret = (traktSecretBox.Text ?? "").Trim() });
+
+        var traktAutoSw = new ToggleSwitch
+        {
+            IsChecked = s.TraktAutoScrobble,
+            OnContent = Prism.Core.I18n.L10n.T("Авто-скробблинг вкл", "Авто-скробблінг увімкн", "Auto-scrobble ON"),
+            OffContent = Prism.Core.I18n.L10n.T("Авто-скробблинг выкл", "Авто-скробблінг вимкн", "Auto-scrobble OFF")
+        };
+        traktAutoSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { TraktAutoScrobble = traktAutoSw.IsChecked == true });
+
+        var traktPanel = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = "🎬 Trakt.tv", FontSize = 16, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = Prism.Core.I18n.L10n.T("Создайте своё OAuth-приложение на trakt.tv/oauth/applications и вставьте ключи ниже", "Створіть власний OAuth-додаток на trakt.tv/oauth/applications і вставте ключі нижче", "Create your own OAuth app at trakt.tv/oauth/applications and paste keys below"), FontSize = 12, Opacity = 0.72 },
+                new WrapPanel
+                {
+                    Children =
+                    {
+                        new Border { Margin = new Thickness(0, 0, 8, 6), Child = traktIdBox },
+                        new Border { Margin = new Thickness(0, 0, 8, 6), Child = traktSecretBox }
+                    }
+                },
+                traktAutoSw
+            }
+        };
+
+        if (string.IsNullOrWhiteSpace(s.TraktAccessToken))
+        {
+            var traktStatus = new TextBlock { FontSize = 12, Opacity = 0.85, TextWrapping = TextWrapping.Wrap };
+            var traktLoginBtn = new Button { Content = Prism.Core.I18n.L10n.T("Войти через Trakt (Device Code)", "Увійти через Trakt (Device Code)", "Sign in with Trakt (Device Code)"), Classes = { "accent" } };
+            traktLoginBtn.Click += async (_, _) =>
+            {
+                var cur = _container.SettingsRepo.CurrentSettings;
+                var (session, err) = await _container.TrackerSync.RequestTraktDeviceCodeAsync(cur.TraktClientId);
+                if (session is null)
+                {
+                    traktStatus.Text = err ?? "Error";
+                    return;
+                }
+                traktStatus.Text = Prism.Core.I18n.L10n.T($"Откройте {session.VerificationUrl} и введите код: {session.UserCode}", $"Відкрийте {session.VerificationUrl} і введіть код: {session.UserCode}", $"Open {session.VerificationUrl} and enter code: {session.UserCode}");
+                try { Process.Start(new ProcessStartInfo(session.VerificationUrl) { UseShellExecute = true }); } catch { /* ignore */ }
+
+                var deadline = DateTimeOffset.UtcNow.AddSeconds(Math.Min(180, session.ExpiresInSec));
+                var intervalMs = Math.Max(3000, session.IntervalSec * 1000);
+                while (DateTimeOffset.UtcNow < deadline)
+                {
+                    await Task.Delay(intervalMs);
+                    var tok = await _container.TrackerSync.PollTraktDeviceTokenAsync(cur.TraktClientId, cur.TraktClientSecret, session.DeviceCode);
+                    if (tok is not null)
+                    {
+                        var uname = await _container.TrackerSync.FetchTraktUsernameAsync(cur.TraktClientId, tok.AccessToken);
+                        _container.SettingsRepo.UpdateSettings(x => x with
+                        {
+                            TraktAccessToken = tok.AccessToken,
+                            TraktRefreshToken = tok.RefreshToken,
+                            TraktUsername = uname ?? ""
+                        });
+                        await RenderAsync();
+                        return;
+                    }
+                }
+                traktStatus.Text = Prism.Core.I18n.L10n.T("Время действия кода истекло", "Час дії коду вичерпано", "Device code expired");
+            };
+            traktPanel.Children.Add(traktLoginBtn);
+            traktPanel.Children.Add(traktStatus);
+        }
+        else
+        {
+            var userLabel = string.IsNullOrWhiteSpace(s.TraktUsername) ? "Trakt.tv" : $"@{s.TraktUsername}";
+            traktPanel.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T($"✓ Подключено: {userLabel}", $"✓ Підключено: {userLabel}", $"✓ Connected: {userLabel}"), Foreground = new SolidColorBrush(Color.Parse("#34D399")), FontWeight = FontWeight.SemiBold });
+
+            var importTraktBtn = new Button { Content = Prism.Core.I18n.L10n.T("Импорт Watchlist в Закладки", "Імпорт Watchlist у Закладки", "Import Watchlist to Bookmarks"), Classes = { "accent" } };
+            importTraktBtn.Click += async (_, _) =>
+            {
+                var (items, err) = await _container.TrackerSync.FetchTraktWatchlistAsync(s.TraktClientId, s.TraktAccessToken);
+                if (err is not null)
+                    await UiFactory.ShowMessageAsync(TopLevel.GetTopLevel(this), "Trakt.tv", err);
+                else
+                {
+                    await _container.Repository.ImportExternalBookmarksAsync(items);
+                    await UiFactory.ShowMessageAsync(TopLevel.GetTopLevel(this), "Trakt.tv", Prism.Core.I18n.L10n.T($"Импортировано закладок: {items.Count}", $"Імпортовано закладок: {items.Count}", $"Imported bookmarks: {items.Count}"));
+                }
+            };
+            var disTraktBtn = new Button { Content = Prism.Core.I18n.L10n.T("Отключить", "Відключити", "Disconnect") };
+            disTraktBtn.Click += async (_, _) =>
+            {
+                _container.SettingsRepo.UpdateSettings(x => x with { TraktAccessToken = "", TraktRefreshToken = "", TraktUsername = "" });
+                await RenderAsync();
+            };
+            traktPanel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { importTraktBtn, disTraktBtn } });
+        }
+        _body.Children.Add(UiFactory.SurfaceCard(traktPanel));
+
+        // ---- Shikimori Tracking Card ----
+        var shikiTokenBox = new TextBox { Watermark = "Shikimori Access Token (Bearer)", Text = s.ShikimoriAccessToken, PasswordChar = '•', Width = 320 };
+        shikiTokenBox.TextChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { ShikimoriAccessToken = (shikiTokenBox.Text ?? "").Trim() });
+        var shikiAutoSw = new ToggleSwitch
+        {
+            IsChecked = s.ShikimoriAutoScrobble,
+            OnContent = Prism.Core.I18n.L10n.T("Отмечать серии при ≥88%", "Відмічати серії при ≥88%", "Mark episodes at ≥88%"),
+            OffContent = Prism.Core.I18n.L10n.T("Авто-отметка выкл", "Авто-відмітка вимкн", "Auto-mark OFF")
+        };
+        shikiAutoSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { ShikimoriAutoScrobble = shikiAutoSw.IsChecked == true });
+
+        _body.Children.Add(UiFactory.SurfaceCard(new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = "⛩ Shikimori", FontSize = 16, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = Prism.Core.I18n.L10n.T("Оценки аниме загружаются автоматически; токен нужен для автоотметки просмотренных серий", "Оцінки аніме завантажуються автоматично; токен потрібен для автовідмітки переглянутих серій", "Anime ratings load automatically; OAuth token enables auto-marking watched episodes"), FontSize = 12, Opacity = 0.72 },
+                shikiTokenBox,
+                shikiAutoSw
+            }
+        }));
     }
 }
 

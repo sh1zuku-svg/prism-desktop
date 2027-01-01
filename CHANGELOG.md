@@ -1,5 +1,45 @@
 # Changelog
 
+## v1.4.0 — LAN Remote Control & Sync, Smart Player, Trackers & Watch Stats (Windows & Linux)
+
+### English
+- **LAN Remote Control & Wi-Fi Sync (Mobile ↔ PC):**
+  - Built-in LAN server endpoints (`GET /status`, `POST /remote`, `GET /sync/export`, `POST /sync/import`) enabling live playback control, seek, volume, episode switching, fullscreen/stop, and cross-platform bookmark/timeline/settings sync from Prism Android.
+- **Player Enhancements (Windows & Linux):**
+  - **Sleep Timer** (`15m`, `30m`, `45m`, `60m`, or **End of Episode**) with live HUD badge and auto-pause.
+  - **Night Mode Audio (DRC):** Real-time `dynaudnorm` filter toggle inside Player Speed & Audio modal and Player settings.
+  - **AniSkip:** Automatic MAL ID lookup & opening/ending (`OP`/`ED`) interval skip chip + optional Auto-skip OP/ED setting.
+- **Smart Downloads & Cleanup:**
+  - Automatically pre-download the next episode once ≥35% of the current episode is watched, plus **Delete watched** cleanup (`≥90%`) in Downloads Manager.
+- **Torrents & Multi-Server:**
+  - Hide **CAMRip / TS / TC / Screener** toggle, audio language filter (`RU`, `UK`, `EN`, `JA`), customizable default torrent sort, preferred voiceover highlighting (`★`) & prioritization, and **TorrServer Profiles** switcher in Settings.
+- **Trackers & Watch Statistics:**
+  - **Trakt.tv** OAuth Device Code sign-in, Watchlist import to Bookmarks, and automatic `start`/`pause`/`stop` scrobbling (BYO Client ID/Secret).
+  - **Shikimori** anime rating badges on animation cards & auto-marking watched episodes (`≥88%`).
+  - **Watch Statistics** summary card (total watch time, completed movies & episodes, active progress, bookmarks) in the Account tab.
+
+### Українська
+- **Віддалене керування по LAN та Wi-Fi синхронізація (Смартфон ↔ ПК):**
+  - Ендпоїнти `GET /status`, `POST /remote`, `GET /sync/export`, `POST /sync/import` для керування відтворенням і двосторонньої синхронізації з Prism Android.
+- **Покращення плеєра (Windows і Linux):**
+  - **Таймер сну** (`15`/`30`/`45`/`60` хв або **Наприкінці серії**) з індикатором у HUD та автопаузою.
+  - **Нічний режим звуку (DRC):** фільтр вирівнювання діалогів `dynaudnorm` у плеєрі й налаштуваннях.
+  - **AniSkip:** автоматичне визначення опенінгів/ендингів (`OP`/`ED`) із динамічною кнопкою пропуску та опцією автопропуску.
+- **Розумні завантаження:** автозавантаження наступної серії (після `≥35%` перегляду) та кнопка **«Видалити переглянуті»** (`≥90%`).
+- **Торенти та профілі TorrServer:** фільтр екранoк (**CAMRip**), фільтр мов, сортування за замовчуванням, пріоритетні озвучки (`★`) і перемикання профілів TorrServer.
+- **Trakt.tv, Shikimori та Статистика переглядів:** OAuth-вхід Trakt, імпорт Watchlist, авто-скробблінг, оцінки Shikimori на картках аніме та статистика переглядів у вкладці акаунта.
+
+### Русский
+- **Удалённое управление по LAN и Wi-Fi синхронизация (Смартфон ↔ ПК):**
+  - Серверные маршруты `GET /status`, `POST /remote`, `GET /sync/export`, `POST /sync/import` для управления плеером с телефона и двусторонней синхронизации с Prism Android.
+- **Улучшения плеера (Windows и Linux):**
+  - **Таймер сна** (`15`, `30`, `45`, `60` мин или **В конце серии**) с бейджем в HUD и автопаузой.
+  - **Ночной режим звука (DRC):** динамическая нормализация `dynaudnorm` для тихих диалогов в меню скорости/звука и настройках.
+  - **AniSkip:** определение таймкодов опенингов и эндингов (`OP`/`ED`) с кнопкой быстрого пропуска и опциональным автопропуском.
+- **Умные загрузки и очистка:** автоскачивание следующей серии после `≥35%` просмотра и кнопка **«Удалить просмотренные»** (`≥90%`) в Загрузках.
+- **Торренты и профили TorrServer:** фильтр экранок (**CAMRip / TS / TC / Screener**), фильтр языков озвучки, настраиваемая сортировка по умолчанию, приоритетные озвучки (`★`) и менеджер профилей **TorrServer** в Настройках.
+- **Trakt.tv, Shikimori и Статистика просмотров:** OAuth Device Code вход в Trakt, импорт Watchlist в Закладки, авто-скробблинг, рейтинг Shikimori на карточках аниме и сводка статистики в разделе аккаунта.
+
 ## v1.3.1 — Desktop Movie Card Redesign, Smooth Animations & Discord Rich Presence Fix
 
 ### English

@@ -62,6 +62,7 @@ public sealed class PlayerHudContent : UserControl
     private const string PathPip = "M19 7h-8v6h8V7zm2-4H3c-1.1 0-2 .9-2 2v14c0 1.1.9 1.98 2 1.98h18c1.1 0 2-.88 2-1.98V5c0-1.1-.9-2-2-2zm0 16.01H3V4.98h18v14.03z";
     private const string PathSearch = "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z";
     private const string PathHelp = "M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z";
+    private const string PathTimer = "M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61l1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42C16.07 4.74 14.12 4 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9 9-4.03 9-9c0-2.12-.74-4.07-1.97-5.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z";
 
     private readonly Grid _root;
     private readonly Grid _hudContainer;
@@ -72,6 +73,8 @@ public sealed class PlayerHudContent : UserControl
     private readonly Button _episodesBtn;
     private readonly Button _speedBtn;
     private readonly TextBlock _speedLabel;
+    private readonly Button _sleepBtn;
+    private readonly TextBlock _sleepLabel;
     private readonly Button _aspectBtn;
     private readonly TextBlock _aspectLabel;
     private readonly Button _fsBtn;
@@ -80,6 +83,8 @@ public sealed class PlayerHudContent : UserControl
     private readonly PathIcon _playPauseIcon;
     private readonly Button _muteBtn;
     private readonly PathIcon _muteIcon;
+    private readonly Button _skipChip;
+    private readonly TextBlock _skipChipLabel;
     private readonly Button _nextEpChip;
     private readonly Slider _seekSlider = new() { Minimum = 0, Maximum = 100 };
     private readonly Border _seekHoverPill;
@@ -118,6 +123,9 @@ public sealed class PlayerHudContent : UserControl
     private double _lastRenderedPos = -1;
     private double _lastRenderedDur = -1;
     private string _lastStatsStr = "";
+    private readonly int _fallbackSkipSec;
+    private AniSkipInterval? _activeAniSkip;
+    private string? _sleepBadgeText;
 
     private int _picBrightness;
     private int _picContrast;
@@ -143,6 +151,9 @@ public sealed class PlayerHudContent : UserControl
     public event Action<string>? AddSubtitleFileRequested;
     public event Action<double>? SetSpeedRequested;
     public event Action<float>? SetBoostRequested;
+    public event Action<bool>? SetNightModeRequested;
+    public event Action<int>? SetSleepTimerMinutesRequested;
+    public event Action<bool>? SetSleepEndOfEpisodeRequested;
     public event Action<double>? AdjustAudioDelayRequested;
     public event Action<double>? AdjustSubtitleDelayRequested;
     public event Action<double>? SetSubtitleScaleRequested;
@@ -158,6 +169,7 @@ public sealed class PlayerHudContent : UserControl
         Focusable = true;
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DropEvent, OnDropSubtitle);
+        _fallbackSkipSec = Math.Max(15, introSkipSeconds);
 
         _epBadge.Child = _epBadgeTxt;
         _seekSlider.Classes.Add("player-seek");
@@ -183,6 +195,11 @@ public sealed class PlayerHudContent : UserControl
         _speedBtn = GlassPillButton(PathSpeed, "1.0x", out _speedLabel);
         ToolTip.SetTip(_speedBtn, Prism.Core.I18n.L10n.T("Скорость, усиление и задержка", "Швидкість, підсилення та затримка", "Speed, boost & delay"));
         _speedBtn.Click += (_, _) => OpenSpeedAndBoostModal();
+
+        _sleepBtn = GlassPillButton(PathTimer, "", out _sleepLabel);
+        _sleepLabel.IsVisible = false;
+        ToolTip.SetTip(_sleepBtn, str.SleepTimerTitle);
+        _sleepBtn.Click += (_, _) => OpenSleepTimerModal();
 
         _aspectBtn = GlassPillButton(PathAspect, Prism.Core.I18n.L10n.T("Вписать", "Вписати", "Fit"), out _aspectLabel);
         ToolTip.SetTip(_aspectBtn, Prism.Core.I18n.L10n.T("Соотношение сторон", "Співвідношення сторін", "Aspect ratio"));
@@ -226,7 +243,7 @@ public sealed class PlayerHudContent : UserControl
             Orientation = Orientation.Horizontal,
             Spacing = 6,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _episodesBtn, audioBtn, subBtn, _speedBtn, _aspectBtn, tuneBtn, shotBtn, pipBtn, dlBtn, lockBtn, helpBtn, extBtn, _fsBtn }
+            Children = { _episodesBtn, audioBtn, subBtn, _speedBtn, _sleepBtn, _aspectBtn, tuneBtn, shotBtn, pipBtn, dlBtn, lockBtn, helpBtn, extBtn, _fsBtn }
         };
         var topBar = new Grid
         {
@@ -270,9 +287,14 @@ public sealed class PlayerHudContent : UserControl
             Children = { rwBtn, _playPauseBtn, ffBtn }
         };
 
-        var skipSec = Math.Max(15, introSkipSeconds);
-        var skipChip = GlassPillButton(PathFastForward, Prism.Core.I18n.L10n.T($"Пропустить +{skipSec}с", $"Пропустити +{skipSec}с", $"Skip +{skipSec}s"), out _);
-        skipChip.Click += (_, _) => SeekRelativeRequested?.Invoke(skipSec);
+        _skipChip = GlassPillButton(PathFastForward, Prism.Core.I18n.L10n.T($"Пропустить +{_fallbackSkipSec}с", $"Пропустити +{_fallbackSkipSec}с", $"Skip +{_fallbackSkipSec}s"), out _skipChipLabel);
+        _skipChip.Click += (_, _) =>
+        {
+            if (_activeAniSkip is { } ani)
+                SeekAbsoluteRequested?.Invoke(ani.EndMs / 1000.0);
+            else
+                SeekRelativeRequested?.Invoke(_fallbackSkipSec);
+        };
 
         _nextEpChip = GlassPillButton(PathSkipNext, Prism.Core.I18n.L10n.T("Следующая серия", "Наступна серія", "Next episode"), out _);
         _nextEpChip.IsVisible = false;
@@ -295,7 +317,7 @@ public sealed class PlayerHudContent : UserControl
             Orientation = Orientation.Horizontal,
             Spacing = 8,
             HorizontalAlignment = HorizontalAlignment.Right,
-            Children = { skipChip, _nextEpChip }
+            Children = { _skipChip, _nextEpChip }
         };
         var chipsRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         Grid.SetColumn(_seekHoverPill, 0);
@@ -615,17 +637,50 @@ public sealed class PlayerHudContent : UserControl
     private Func<(PlaybackQueueContext Queue, double Speed, float BoostDb, int Aspect)>? _stateProvider;
     private Func<Task<IReadOnlyList<OnlineSubtitleItem>>>? _onlineSubSearchProvider;
     private Func<OnlineSubtitleItem, Task<string?>>? _onlineSubDownloadProvider;
+    private Func<bool>? _nightModeProvider;
 
     public void AttachProviders(
         Func<IReadOnlyList<MpvTrackInfo>> tracksProvider,
         Func<(PlaybackQueueContext Queue, double Speed, float BoostDb, int Aspect)> stateProvider,
         Func<Task<IReadOnlyList<OnlineSubtitleItem>>>? onlineSubSearchProvider = null,
-        Func<OnlineSubtitleItem, Task<string?>>? onlineSubDownloadProvider = null)
+        Func<OnlineSubtitleItem, Task<string?>>? onlineSubDownloadProvider = null,
+        Func<bool>? nightModeProvider = null)
     {
         _tracksProvider = tracksProvider;
         _stateProvider = stateProvider;
         _onlineSubSearchProvider = onlineSubSearchProvider;
         _onlineSubDownloadProvider = onlineSubDownloadProvider;
+        _nightModeProvider = nightModeProvider;
+    }
+
+    public void UpdateSleepTimerBadge(string? text)
+    {
+        _sleepBadgeText = string.IsNullOrWhiteSpace(text) ? null : text;
+        if (string.IsNullOrWhiteSpace(_sleepBadgeText))
+        {
+            _sleepLabel.Text = "";
+            _sleepLabel.IsVisible = false;
+        }
+        else
+        {
+            _sleepLabel.Text = _sleepBadgeText;
+            _sleepLabel.IsVisible = true;
+        }
+    }
+
+    public void UpdateAniSkipState(AniSkipInterval? interval)
+    {
+        _activeAniSkip = interval;
+        if (interval is not null)
+        {
+            _skipChipLabel.Text = L10n.T($"Пропустить {interval.Label}", $"Пропустити {interval.Label}", $"Skip {interval.Label}");
+            if (!_skipChip.Classes.Contains("accent")) _skipChip.Classes.Add("accent");
+        }
+        else
+        {
+            _skipChipLabel.Text = L10n.T($"Пропустить +{_fallbackSkipSec}с", $"Пропустити +{_fallbackSkipSec}с", $"Skip +{_fallbackSkipSec}s");
+            _skipChip.Classes.Remove("accent");
+        }
     }
 
     public void UpdateCountdown(int? secondsLeft, string? nextEpisodeTitle)
@@ -999,6 +1054,19 @@ public sealed class PlayerHudContent : UserControl
             body.Children.Add(bsWrap);
 
             body.Children.Add(UiFactory.Divider());
+            body.Children.Add(new TextBlock { Text = str.NightModeDrc, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White });
+            var curNight = _nightModeProvider?.Invoke() ?? false;
+            var nmWrap = new WrapPanel();
+            var nmOff = new Button { Content = str.AudioBoostOff, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(12, 6), Focusable = false };
+            var nmOn = new Button { Content = Prism.Core.I18n.L10n.T("Вкл (DRC)", "Увімкн (DRC)", "On (DRC)"), Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(12, 6), Focusable = false };
+            if (!curNight) nmOff.Classes.Add("accent"); else nmOn.Classes.Add("accent");
+            nmOff.Click += (_, _) => { SetNightModeRequested?.Invoke(false); CloseModal(); };
+            nmOn.Click += (_, _) => { SetNightModeRequested?.Invoke(true); CloseModal(); };
+            nmWrap.Children.Add(nmOff);
+            nmWrap.Children.Add(nmOn);
+            body.Children.Add(nmWrap);
+
+            body.Children.Add(UiFactory.Divider());
             body.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Задержка аудио (рассинхрон)", "Затримка аудіо (розсинхрон)", "Audio delay (sync)"), FontWeight = FontWeight.SemiBold, Foreground = Brushes.White });
             var adWrap = new WrapPanel();
             foreach (var (d, lbl) in new[] { (-0.5, $"-0.5{unitSec}"), (-0.1, $"-0.1{unitSec}"), (0.0, Prism.Core.I18n.L10n.T("Сброс 0с", "Скинути 0с", "Reset 0s")), (0.1, $"+0.1{unitSec}"), (0.5, $"+0.5{unitSec}") })
@@ -1009,6 +1077,50 @@ public sealed class PlayerHudContent : UserControl
                 adWrap.Children.Add(b);
             }
             body.Children.Add(adWrap);
+        });
+    }
+
+    private void OpenSleepTimerModal()
+    {
+        var str = Prism.Core.I18n.L10n.Current;
+        var unitMin = L10n.T("мин", "хв", "m");
+        ShowModal(str.SleepTimerTitle, body =>
+        {
+            if (!string.IsNullOrWhiteSpace(_sleepBadgeText))
+            {
+                body.Children.Add(new TextBlock
+                {
+                    Text = L10n.T($"Активен таймер: {_sleepBadgeText}", $"Активний таймер: {_sleepBadgeText}", $"Active timer: {_sleepBadgeText}"),
+                    Foreground = new SolidColorBrush(Color.Parse("#F5B841")),
+                    FontWeight = FontWeight.SemiBold
+                });
+            }
+            var wrap = new WrapPanel();
+            var offBtn = new Button { Content = str.AudioBoostOff, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(12, 6), Focusable = false };
+            if (string.IsNullOrWhiteSpace(_sleepBadgeText)) offBtn.Classes.Add("accent");
+            offBtn.Click += (_, _) => { SetSleepTimerMinutesRequested?.Invoke(0); CloseModal(); };
+            wrap.Children.Add(offBtn);
+
+            foreach (var mins in new[] { 15, 30, 45, 60 })
+            {
+                var b = new Button { Content = $"{mins} {unitMin}", Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(12, 6), Focusable = false };
+                var v = mins;
+                b.Click += (_, _) => { SetSleepTimerMinutesRequested?.Invoke(v); CloseModal(); };
+                wrap.Children.Add(b);
+            }
+            body.Children.Add(wrap);
+
+            var eoeBtn = new Button
+            {
+                Content = str.SleepEndOfEpisode,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(12, 8),
+                Margin = new Thickness(0, 4, 0, 0),
+                Focusable = false
+            };
+            if (_sleepBadgeText == "EP") eoeBtn.Classes.Add("accent");
+            eoeBtn.Click += (_, _) => { SetSleepEndOfEpisodeRequested?.Invoke(true); CloseModal(); };
+            body.Children.Add(eoeBtn);
         });
     }
 

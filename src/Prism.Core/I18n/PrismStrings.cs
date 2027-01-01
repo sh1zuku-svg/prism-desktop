@@ -54,7 +54,13 @@ public sealed record PrismStrings(
     string ExtensionsTitle,
     string PluginSettingsTitle,
     string CubStoreTitle,
-    string SettingsTitle)
+    string SettingsTitle,
+    string NightModeDrc,
+    string SleepTimerTitle,
+    string SleepEndOfEpisode,
+    string WatchStatsTitle,
+    string DeleteWatched,
+    string HideCamRip)
 {
     public static readonly PrismStrings Ru = new(
         NavHome: "Главная",
@@ -110,7 +116,13 @@ public sealed record PrismStrings(
         ExtensionsTitle: "Расширения и плагины",
         PluginSettingsTitle: "Настройки плагинов",
         CubStoreTitle: "Магазин CUB",
-        SettingsTitle: "Настройки");
+        SettingsTitle: "Настройки",
+        NightModeDrc: "Ночной режим звука (DRC)",
+        SleepTimerTitle: "Таймер сна",
+        SleepEndOfEpisode: "В конце серии",
+        WatchStatsTitle: "Статистика просмотра",
+        DeleteWatched: "Удалить просмотренные",
+        HideCamRip: "Без CAMRip");
 
     public static readonly PrismStrings Uk = new(
         NavHome: "Головна",
@@ -166,7 +178,13 @@ public sealed record PrismStrings(
         ExtensionsTitle: "Розширення та плагіни",
         PluginSettingsTitle: "Налаштування плагінів",
         CubStoreTitle: "Крамниця CUB",
-        SettingsTitle: "Налаштування");
+        SettingsTitle: "Налаштування",
+        NightModeDrc: "Нічний режим звуку (DRC)",
+        SleepTimerTitle: "Таймер сну",
+        SleepEndOfEpisode: "У кінці серії",
+        WatchStatsTitle: "Статистика перегляду",
+        DeleteWatched: "Видалити переглянуті",
+        HideCamRip: "Без CAMRip");
 
     public static readonly PrismStrings En = new(
         NavHome: "Home",
@@ -222,7 +240,13 @@ public sealed record PrismStrings(
         ExtensionsTitle: "Extensions & Plugins",
         PluginSettingsTitle: "Plugin Settings",
         CubStoreTitle: "CUB Store",
-        SettingsTitle: "Settings");
+        SettingsTitle: "Settings",
+        NightModeDrc: "Night Mode Sound (DRC)",
+        SleepTimerTitle: "Sleep Timer",
+        SleepEndOfEpisode: "End of episode",
+        WatchStatsTitle: "Watch Statistics",
+        DeleteWatched: "Delete watched",
+        HideCamRip: "Hide CAMRip");
 
     public static PrismStrings ForLanguage(string? lang) => lang?.ToLowerInvariant() switch
     {

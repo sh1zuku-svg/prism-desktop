@@ -78,6 +78,7 @@ public static partial class TorrentTitleParser
 
         var yearMatch = YearRegex().Match(lower);
         var year = yearMatch.Success ? yearMatch.Groups[1].Value : "";
+        var isCamRip = CamRipRegex().IsMatch(lower);
 
         return new ParsedTorrentInfo
         {
@@ -89,7 +90,8 @@ public static partial class TorrentTitleParser
             Voices = voices,
             Languages = langs,
             Seasons = seasons.ToList(),
-            Year = year
+            Year = year,
+            IsCamRip = isCamRip
         };
     }
 
@@ -187,6 +189,9 @@ public static partial class TorrentTitleParser
 
     [GeneratedRegex(@"\b(19\d{2}|20[0-3]\d)\b")]
     private static partial Regex YearRegex();
+
+    [GeneratedRegex(@"\b(hdcamrip|camrip|hdcam|cam|telesync|hdts|tsrip|ts|telecine|tc|dvdscr|scr|экранка)\b")]
+    private static partial Regex CamRipRegex();
 
     [GeneratedRegex(@"([\d.,]+)\s*(TB|GB|MB|KB|B|ТБ|ГБ|МБ|КБ)", RegexOptions.IgnoreCase)]
     private static partial Regex SizeRegex();

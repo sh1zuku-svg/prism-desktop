@@ -34,6 +34,7 @@ public sealed class DetailView : UserControl
     private readonly Action _pluginChangedHandler;
     private readonly Action _downloadsChangedHandler;
     private ExternalRatings? _cachedRatings;
+    private ShikimoriAnimeMatch? _cachedShikimori;
     private IReadOnlyList<ReactionItem>? _cachedReactions;
     private IReadOnlyList<CommentItem>? _cachedComments;
 
@@ -97,13 +98,20 @@ public sealed class DetailView : UserControl
             if (_detail.Seasons.Count > 0) _selectedSeason = _detail.Seasons[0].SeasonNumber;
 
             var d = _detail;
+            var isAnime = d.Item.GenreIds.Contains(16) ||
+                          string.Equals(d.Item.OriginalLanguage, "ja", StringComparison.OrdinalIgnoreCase) ||
+                          d.Genres.Any(g => g.Contains("Аним", StringComparison.OrdinalIgnoreCase) || g.Contains("Anim", StringComparison.OrdinalIgnoreCase) || g.Contains("Мульт", StringComparison.OrdinalIgnoreCase));
             var tRatings = _container.Ratings.FetchRatingsAsync(d.Item.Id, d.Item.MediaType, d.Item.ImdbId, d.Item.ImdbRating, d.Item.KpRating);
             var tReact = _container.Cub.LoadReactionsAsync(d.Item.MediaType, d.Item.Id);
             var tComm = _container.Cub.LoadCommentsAsync(d.Item.MediaType, d.Item.Id);
-            await Task.WhenAll(tRatings, tReact, tComm);
+            var tShiki = isAnime
+                ? _container.TrackerSync.LookupShikimoriAnimeAsync(d.Item.Title, d.Item.OriginalTitle)
+                : Task.FromResult<ShikimoriAnimeMatch?>(null);
+            await Task.WhenAll(tRatings, tReact, tComm, tShiki);
             _cachedRatings = tRatings.Result;
             _cachedReactions = tReact.Result;
             _cachedComments = tComm.Result;
+            _cachedShikimori = tShiki.Result;
 
             await RenderAsync();
         }
@@ -227,6 +235,8 @@ public sealed class DetailView : UserControl
                 AddBadgePill($"IMDb {ratings.ImdbRating}", "#D926200D", "#FBBF24");
             if (!string.IsNullOrWhiteSpace(ratings.KpRating))
                 AddBadgePill($"{Prism.Core.I18n.L10n.T("КП", "КП", "KP")} {ratings.KpRating}", "#D9291910", "#FB923C");
+            if (_cachedShikimori is { } shiki && !string.IsNullOrWhiteSpace(shiki.Score))
+                AddBadgePill($"Shiki {shiki.Score}", "#D91C2233", "#60A5FA");
             if (!string.IsNullOrWhiteSpace(d.Item.Year))
                 AddBadgePill(d.Item.Year, "#28FFFFFF", "#F1F5F9");
             if (!string.IsNullOrWhiteSpace(d.PgRating))
@@ -740,14 +750,16 @@ public sealed class TorrentsView : UserControl
     private readonly MediaItem? _movie;
     private readonly Action<string, string, PlaybackQueueContext> _onPlay;
 
-    private readonly TextBox _queryBox = new() { Watermark = Prism.Core.I18n.L10n.T("Название фильма / сериала...", "Назва фільму / серіалу...", "Movie / series title..."), Width = 380 };
-    private readonly ComboBox _qualityFilter = new() { ItemsSource = new[] { Prism.Core.I18n.L10n.T("Все качества", "Усі якості", "All qualities"), "4K", "1080p", "720p" }, SelectedIndex = 0, Width = 145 };
+    private readonly TextBox _queryBox = new() { Watermark = Prism.Core.I18n.L10n.T("Название фильма / сериала...", "Назва фільму / серіалу...", "Movie / series title..."), Width = 360 };
+    private readonly ComboBox _qualityFilter = new() { ItemsSource = new[] { Prism.Core.I18n.L10n.T("Все качества", "Усі якості", "All qualities"), "4K", "1080p", "720p" }, SelectedIndex = 0, Width = 140 };
+    private readonly ComboBox _langFilter = new() { ItemsSource = new[] { Prism.Core.I18n.L10n.T("Все языки", "Усі мови", "All languages"), "RU", "UK", "EN", "JA" }, SelectedIndex = 0, Width = 135 };
+    private readonly CheckBox _hideCamChk = new() { Content = Prism.Core.I18n.L10n.Current.HideCamRip, VerticalAlignment = VerticalAlignment.Center };
     private readonly ComboBox _sortBox = new()
     {
         ItemsSource = new[]
         {
-            new LabeledOption<TorrentSort>(TorrentSort.Seeders, Prism.Core.I18n.L10n.T("По сидам", "За сідами", "By seeders")),
             new LabeledOption<TorrentSort>(TorrentSort.Popular, Prism.Core.I18n.L10n.T("По популярности", "За популярністю", "By popularity")),
+            new LabeledOption<TorrentSort>(TorrentSort.Seeders, Prism.Core.I18n.L10n.T("По сидам", "За сідами", "By seeders")),
             new LabeledOption<TorrentSort>(TorrentSort.Size, Prism.Core.I18n.L10n.T("По размеру", "За розміром", "By size")),
             new LabeledOption<TorrentSort>(TorrentSort.Name, Prism.Core.I18n.L10n.T("По названию", "За назвою", "By name")),
             new LabeledOption<TorrentSort>(TorrentSort.Tracker, Prism.Core.I18n.L10n.T("По трекеру", "За трекером", "By tracker"))
@@ -770,19 +782,36 @@ public sealed class TorrentsView : UserControl
         _movie = movie;
         _onPlay = onPlay;
 
+        var s = _container.SettingsRepo.CurrentSettings;
+        _hideCamChk.IsChecked = s.HideCamRipTorrents;
+        var sortItems = _sortBox.ItemsSource as IReadOnlyList<LabeledOption<TorrentSort>>;
+        if (sortItems is not null)
+        {
+            for (var i = 0; i < sortItems.Count; i++)
+            {
+                if (sortItems[i].Value == s.DefaultTorrentSort)
+                {
+                    _sortBox.SelectedIndex = i;
+                    break;
+                }
+            }
+        }
+
         _queryBox.Text = initialQuery;
         var searchBtn = new Button { Content = Prism.Core.I18n.L10n.T("Найти", "Знайти", "Search"), Classes = { "accent" } };
         searchBtn.Click += (_, _) => _ = SearchAsync(_queryBox.Text ?? "");
         _queryBox.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) _ = SearchAsync(_queryBox.Text ?? ""); };
         _qualityFilter.SelectionChanged += (_, _) => RenderResults();
+        _langFilter.SelectionChanged += (_, _) => RenderResults();
         _sortBox.SelectionChanged += (_, _) => RenderResults();
+        _hideCamChk.IsCheckedChanged += (_, _) => RenderResults();
 
-        var bar = new StackPanel
+        var bar = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 10,
-            Children = { _queryBox, searchBtn, _qualityFilter, _sortBox }
+            Children = { _queryBox, searchBtn, _qualityFilter, _langFilter, _sortBox, _hideCamChk }
         };
+        foreach (Control c in bar.Children) c.Margin = new Thickness(0, 0, 10, 6);
 
         Content = new ScrollViewer
         {
@@ -824,25 +853,50 @@ public sealed class TorrentsView : UserControl
     private void RenderResults()
     {
         _listPanel.Children.Clear();
+        IEnumerable<TorrentResult> query = _rawResults;
+
+        if (_hideCamChk.IsChecked == true)
+            query = query.Where(r => !r.Parsed.IsCamRip);
+
         var qf = _qualityFilter.SelectedItem as string;
         var allQual = Prism.Core.I18n.L10n.T("Все качества", "Усі якості", "All qualities");
-        var filtered = qf is null || qf == allQual
-            ? _rawResults
-            : _rawResults.Where(r => r.Parsed.Quality.Equals(qf, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (!string.IsNullOrEmpty(qf) && qf != allQual)
+            query = query.Where(r => r.Parsed.Quality.Equals(qf, StringComparison.OrdinalIgnoreCase));
 
-        var sort = (_sortBox.SelectedItem as LabeledOption<TorrentSort>)?.Value ?? TorrentSort.Seeders;
-        filtered = sort switch
+        var lf = _langFilter.SelectedItem as string;
+        var allLang = Prism.Core.I18n.L10n.T("Все языки", "Усі мови", "All languages");
+        if (!string.IsNullOrEmpty(lf) && lf != allLang)
         {
-            TorrentSort.Seeders => filtered.OrderByDescending(x => x.Seeders).ToList(),
-            TorrentSort.Size => filtered.OrderByDescending(x => x.SizeBytes).ToList(),
-            TorrentSort.Name => filtered.OrderBy(x => x.Title).ToList(),
-            TorrentSort.Tracker => filtered.OrderBy(x => x.Tracker).ToList(),
-            _ => filtered
+            query = query.Where(r =>
+                r.Parsed.Languages.Any(l => l.Equals(lf, StringComparison.OrdinalIgnoreCase)) ||
+                (lf == "RU" && r.Parsed.Voices.Count > 0));
+        }
+
+        var prefVoices = _container.SettingsRepo.CurrentSettings.PreferredTorrentVoices;
+        bool IsPreferredVoice(TorrentResult r) => prefVoices.Count > 0 && prefVoices.Any(pv =>
+            r.Parsed.Voices.Any(v => v.Contains(pv, StringComparison.OrdinalIgnoreCase)) ||
+            r.Title.Contains(pv, StringComparison.OrdinalIgnoreCase));
+
+        var sort = (_sortBox.SelectedItem as LabeledOption<TorrentSort>)?.Value ?? TorrentSort.Popular;
+        var filtered = sort switch
+        {
+            TorrentSort.Popular => query.OrderByDescending(IsPreferredVoice).ThenByDescending(x => x.Seeders).ToList(),
+            TorrentSort.Seeders => query.OrderByDescending(x => x.Seeders).ToList(),
+            TorrentSort.Size => query.OrderByDescending(x => x.SizeBytes).ToList(),
+            TorrentSort.Name => query.OrderBy(x => x.Title).ToList(),
+            TorrentSort.Tracker => query.OrderBy(x => x.Tracker).ToList(),
+            _ => query.ToList()
         };
 
         foreach (var t in filtered)
         {
-            var badges = new List<string> { t.SizeFormatted, $"▲ {t.Seeders}", $"▼ {t.Peers}" };
+            var isPref = IsPreferredVoice(t);
+            var badges = new List<string>();
+            if (isPref) badges.Add("★");
+            badges.Add(t.SizeFormatted);
+            badges.Add($"▲ {t.Seeders}");
+            badges.Add($"▼ {t.Peers}");
+            if (t.Parsed.IsCamRip) badges.Add("CAM");
             if (!string.IsNullOrWhiteSpace(t.Parsed.Quality)) badges.Add(t.Parsed.Quality.ToUpperInvariant());
             if (t.Parsed.Hdr) badges.Add("HDR");
             if (!string.IsNullOrWhiteSpace(t.Parsed.DolbyVision)) badges.Add(t.Parsed.DolbyVision);
@@ -861,7 +915,7 @@ public sealed class TorrentsView : UserControl
                 Children =
                 {
                     new TextBlock { Text = t.Title, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
-                    new TextBlock { Text = string.Join("  •  ", badges), FontSize = 12, Opacity = 0.78 }
+                    new TextBlock { Text = string.Join("  •  ", badges), FontSize = 12, Opacity = isPref ? 0.95 : 0.78 }
                 }
             });
             _listPanel.Children.Add(UiFactory.SurfaceCard(row, padding: 12));

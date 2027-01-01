@@ -27,9 +27,10 @@ public sealed partial class TorrServerClient
 
     public static void ApplyAuthHeader(HttpRequestMessage req, AppSettings settings)
     {
-        if (settings.TorrserverAuthEnabled && !string.IsNullOrWhiteSpace(settings.TorrserverLogin))
+        var (enabled, login, password) = settings.EffectiveTorrServerAuth();
+        if (enabled && !string.IsNullOrWhiteSpace(login))
         {
-            var raw = $"{settings.TorrserverLogin}:{settings.TorrserverPassword}";
+            var raw = $"{login}:{password}";
             var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(raw));
             req.Headers.Authorization = new AuthenticationHeaderValue("Basic", encoded);
         }

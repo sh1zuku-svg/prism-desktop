@@ -205,4 +205,50 @@ public sealed class PrismRepository
         }
         return result;
     }
+
+    public async Task<WatchStatsSummary> GetWatchStatsAsync()
+    {
+        var bookmarks = await _db.GetBookmarksAsync();
+        var timelines = await _db.GetAllTimelinesAsync();
+        long totalMs = 0;
+        int completedMovies = 0, completedEpisodes = 0, active = 0;
+        foreach (var t in timelines)
+        {
+            var pos = t.PositionMs > 0
+                ? t.PositionMs
+                : (t.DurationMs > 0 && t.Percent > 0 ? (t.DurationMs * t.Percent) / 100L : 0L);
+            totalMs += pos;
+            if (t.Percent >= 88)
+            {
+                if (t.MediaType == MediaType.Tv || t.Season > 0 || t.Episode > 0) completedEpisodes++;
+                else completedMovies++;
+            }
+            else if (t.Percent is >= 3 and <= 87)
+            {
+                active++;
+            }
+        }
+        var histCount = bookmarks.Count(b => b.BookmarkType == BookmarkTypes.History);
+        var bmCount = bookmarks.Count(b => b.BookmarkType != BookmarkTypes.History);
+        return new WatchStatsSummary(totalMs, completedMovies, completedEpisodes, active, bmCount, histCount);
+    }
+
+    public async Task ImportExternalBookmarksAsync(IEnumerable<BookmarkEntry> items)
+    {
+        var any = false;
+        foreach (var item in items)
+        {
+            await _db.UpsertBookmarkAsync(item);
+            any = true;
+        }
+        if (any) BookmarksChanged?.Invoke();
+    }
 }
+
+public sealed record WatchStatsSummary(
+    long TotalWatchedMs,
+    int CompletedMovies,
+    int CompletedEpisodes,
+    int ActiveInProgress,
+    int BookmarksCount,
+    int HistoryCount);

@@ -177,4 +177,88 @@ public class CoreTests
             Prism.Core.I18n.L10n.SetLanguage(prev);
         }
     }
+
+    [Fact]
+    public void TorrentTitleParser_DetectsCamRipAndCleanReleases()
+    {
+        var cam = TorrentTitleParser.Parse("Dune.Part.Three.2026.HDCAMRip.Rus.mkv");
+        Assert.True(cam.IsCamRip);
+
+        var ts = TorrentTitleParser.Parse("Avatar.3.TS.720p.Line.avi");
+        Assert.True(ts.IsCamRip);
+
+        var clean = TorrentTitleParser.Parse("Dune.Part.Three.2026.2160p.WEB-DL.HDR.LostFilm.mkv");
+        Assert.False(clean.IsCamRip);
+    }
+
+    [Fact]
+    public void TrackerSync_ParsesAniSkipJsonIntervals()
+    {
+        const string json = """
+        {
+          "found": true,
+          "results": [
+            { "skipType": "op", "interval": { "startTime": 85.5, "endTime": 175.0 } },
+            { "skipType": "ed", "interval": { "startTime": 1310.0, "endTime": 1400.0 } }
+          ]
+        }
+        """;
+        var intervals = TrackerSyncService.ParseAniSkipJson(json);
+        Assert.Equal(2, intervals.Count);
+        Assert.Equal("OP", intervals[0].Label);
+        Assert.Equal(85500, intervals[0].StartMs);
+        Assert.Equal(175000, intervals[0].EndMs);
+        Assert.Equal("ED", intervals[1].Label);
+
+        Assert.Empty(TrackerSyncService.ParseAniSkipJson("""{"found":false,"results":[]}"""));
+    }
+
+    [Fact]
+    public void AppSettings_TorrServerProfile_OverridesUrlAndAuth()
+    {
+        var prof = new TorrServerProfile("nas1", "Home NAS", "http://10.0.0.50:8090/", AuthEnabled: true, Login: "admin", Password: "secret");
+        var settings = new AppSettings
+        {
+            UseEmbeddedTorrServer = true,
+            TorrserverProfiles = new[] { prof },
+            ActiveTorrServerProfileId = "nas1"
+        };
+
+        Assert.Equal("http://10.0.0.50:8090", settings.ActiveTorrServerUrl);
+        var (authEnabled, login, pass) = settings.EffectiveTorrServerAuth();
+        Assert.True(authEnabled);
+        Assert.Equal("admin", login);
+        Assert.Equal("secret", pass);
+
+        var fallback = settings with { ActiveTorrServerProfileId = "" };
+        Assert.Equal("http://127.0.0.1:8090", fallback.ActiveTorrServerUrl);
+    }
+
+    [Fact]
+    public void WatchStatsAndNewL10nKeys_AreConsistentAcrossLanguages()
+    {
+        var stats = new WatchStatsSummary(3_720_000, 4, 18, 2, 12, 30);
+        Assert.Equal(4, stats.CompletedMovies);
+        Assert.Equal(18, stats.CompletedEpisodes);
+
+        var prev = Prism.Core.I18n.L10n.CurrentLanguage;
+        try
+        {
+            foreach (var lang in new[] { "ru", "uk", "en" })
+            {
+                Prism.Core.I18n.L10n.SetLanguage(lang);
+                var s = Prism.Core.I18n.L10n.Current;
+                Assert.False(string.IsNullOrWhiteSpace(s.NightModeDrc));
+                Assert.False(string.IsNullOrWhiteSpace(s.SleepTimerTitle));
+                Assert.False(string.IsNullOrWhiteSpace(s.SleepEndOfEpisode));
+                Assert.False(string.IsNullOrWhiteSpace(s.WatchStatsTitle));
+                Assert.False(string.IsNullOrWhiteSpace(s.DeleteWatched));
+                Assert.False(string.IsNullOrWhiteSpace(s.HideCamRip));
+            }
+        }
+        finally
+        {
+            Prism.Core.I18n.L10n.SetLanguage(prev);
+        }
+    }
 }

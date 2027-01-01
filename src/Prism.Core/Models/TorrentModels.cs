@@ -11,6 +11,7 @@ public record ParsedTorrentInfo
     public IReadOnlyList<string> Languages { get; init; } = Array.Empty<string>();
     public IReadOnlyList<int> Seasons { get; init; } = Array.Empty<int>();
     public string Year { get; init; } = "";
+    public bool IsCamRip { get; init; }
 }
 
 public record TorrentResult
@@ -52,6 +53,7 @@ public record TorrentFilterState
     public IReadOnlySet<int> Seasons { get; init; } = new HashSet<int>();
     public IReadOnlySet<string> Languages { get; init; } = new HashSet<string>();
     public bool? Is3d { get; init; }
+    public bool HideCamRip { get; init; }
     public TorrentSort Sort { get; init; } = TorrentSort.Popular;
 }
 

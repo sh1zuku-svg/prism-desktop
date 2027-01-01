@@ -55,6 +55,14 @@ public enum StartPage
     MyTorrents
 }
 
+public sealed record TorrServerProfile(
+    string Id,
+    string Name,
+    string Url,
+    bool AuthEnabled = false,
+    string Login = "",
+    string Password = "");
+
 public record AppSettings
 {
     // Desktop Visual Style & Theme
@@ -91,12 +99,15 @@ public record AppSettings
     public bool AutoPlayNextEpisode { get; init; } = true;
     public int SubtitlesSize { get; init; } = 42;
     public bool HardwareDecoding { get; init; } = true;
+    public bool NightModeAudio { get; init; } = false;
+    public bool AutoSkipIntro { get; init; } = false;
+    public bool AniSkipEnabled { get; init; } = true;
     public bool DiscordRichPresenceEnabled { get; init; } = true;
     public string DiscordApplicationId { get; init; } = "";
     public bool WindowsSmtcEnabled { get; init; } = true;
     public bool MinimizeToTrayOnClose { get; init; } = true;
 
-    // Torrent Parser
+    // Torrent Parser & Filters
     public ParserType ParserType { get; init; } = ParserType.Jackett;
     public LinkUseMode ParserUseLink { get; init; } = LinkUseMode.One;
     public int ParserTimeoutSeconds { get; init; } = 15;
@@ -111,8 +122,11 @@ public record AppSettings
     public string ProwlarrUrlTwo { get; init; } = "";
     public string ProwlarrKeyTwo { get; init; } = "";
     public string TorrserverSearchType { get; init; } = "both";
+    public TorrentSort DefaultTorrentSort { get; init; } = TorrentSort.Popular;
+    public IReadOnlyList<string> PreferredTorrentVoices { get; init; } = Array.Empty<string>();
+    public bool HideCamRipTorrents { get; init; } = false;
 
-    // TorrServer (Embedded + External)
+    // TorrServer (Embedded + External + Profiles)
     public bool UseEmbeddedTorrServer { get; init; } = true;
     public int EmbeddedTorrServerPort { get; init; } = 8090;
     public bool AutoStartEmbeddedTorrServer { get; init; } = true;
@@ -125,12 +139,15 @@ public record AppSettings
     public bool TorrserverSaveToDb { get; init; } = false;
     public bool TorrserverPreload { get; init; } = true;
     public bool TorrserverTrackTimecode { get; init; } = true;
+    public IReadOnlyList<TorrServerProfile> TorrserverProfiles { get; init; } = Array.Empty<TorrServerProfile>();
+    public string ActiveTorrServerProfileId { get; init; } = "";
 
     // Downloads
     public string DownloadsDirectory { get; init; } = "";
     public int MaxConcurrentDownloads { get; init; } = 2;
+    public bool SmartDownloadsEnabled { get; init; } = false;
 
-    // Account, Security & Updates
+    // Account, Trackers, Security & Updates
     public bool AccountSyncEnabled { get; init; } = true;
     public string ParentalPin { get; init; } = "";
     public bool LockSettingsWithPin { get; init; } = false;
@@ -141,11 +158,26 @@ public record AppSettings
     public bool LanReceiverEnabled { get; init; } = true;
     public int LanReceiverPort { get; init; } = 8195;
     public int IntroSkipSeconds { get; init; } = 85;
+    public string TraktClientId { get; init; } = "";
+    public string TraktClientSecret { get; init; } = "";
+    public string TraktAccessToken { get; init; } = "";
+    public string TraktRefreshToken { get; init; } = "";
+    public string TraktUsername { get; init; } = "";
+    public bool TraktAutoScrobble { get; init; } = true;
+    public string ShikimoriAccessToken { get; init; } = "";
+    public string ShikimoriUsername { get; init; } = "";
+    public bool ShikimoriAutoScrobble { get; init; } = true;
+
+    public TorrServerProfile? ActiveTorrServerProfile =>
+        TorrserverProfiles.FirstOrDefault(p => p.Id == ActiveTorrServerProfileId && !string.IsNullOrWhiteSpace(p.Url));
 
     public string ActiveTorrServerUrl
     {
         get
         {
+            var prof = ActiveTorrServerProfile;
+            if (prof is not null)
+                return prof.Url.Trim().TrimEnd('/');
             if (UseEmbeddedTorrServer)
                 return $"http://127.0.0.1:{EmbeddedTorrServerPort}";
             var raw = TorrserverUseLink == LinkUseMode.Two
@@ -153,6 +185,14 @@ public record AppSettings
                 : (string.IsNullOrWhiteSpace(TorrserverUrl) ? TorrserverUrlTwo : TorrserverUrl);
             return raw.Trim().TrimEnd('/');
         }
+    }
+
+    public (bool Enabled, string Login, string Password) EffectiveTorrServerAuth()
+    {
+        var prof = ActiveTorrServerProfile;
+        return prof is not null
+            ? (prof.AuthEnabled, prof.Login, prof.Password)
+            : (TorrserverAuthEnabled, TorrserverLogin, TorrserverPassword);
     }
 }
 

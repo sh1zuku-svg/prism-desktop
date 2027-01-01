@@ -68,6 +68,18 @@ public sealed class PlayerView : UserControl, IDisposable
     private TorrServerLiveStats? _lastStats;
     private PixelPoint? _lastHudTopLeft;
     private Size _lastHudSize;
+    private bool _nightModeAudio;
+    private long? _sleepTargetUtcMs;
+    private bool _sleepEndOfEpisode;
+    private string? _lastSleepBadge;
+    private List<AniSkipInterval> _aniSkipIntervals = new();
+    private AniSkipInterval? _lastDisplayedAniSkip;
+    private string? _lastAutoSkippedId;
+    private int _resolvedMalId;
+    private bool _smartNextEnqueued;
+    private bool _traktStarted;
+    private bool _traktScrobbled;
+    private bool _shikiScrobbled;
 
     public PlayerView(
         PrismContainer container,
@@ -86,6 +98,7 @@ public sealed class PlayerView : UserControl, IDisposable
         _activeUrl = streamUrl;
         _activeTitle = title;
         _queue = queue;
+        _nightModeAudio = _container.SettingsRepo.CurrentSettings.NightModeAudio;
         _onClose = onClose;
         _onToggleFullscreen = onToggleFullscreen;
         _onTogglePip = onTogglePip;
@@ -233,7 +246,8 @@ public sealed class PlayerView : UserControl, IDisposable
                 var item = CurrentItem();
                 return _container.OnlineSubtitles.SearchAsync(_queue.CardId, _queue.MediaType, item.Season, item.Episode);
             },
-            sub => _container.OnlineSubtitles.DownloadToTempAsync(sub));
+            sub => _container.OnlineSubtitles.DownloadToTempAsync(sub),
+            () => _nightModeAudio);
 
         hud.ClosePlayerRequested += () => _onClose();
         hud.PlayPauseRequested += () => _mpv.TogglePause();
@@ -277,11 +291,36 @@ public sealed class PlayerView : UserControl, IDisposable
         hud.SetBoostRequested += db =>
         {
             _boostDb = db;
-            _mpv.SetAudioBoostDb(db);
+            _mpv.SetAudioFilters(db, _nightModeAudio);
             _hud?.UpdateEffectLabels(_speed, _boostDb, _aspectMode);
             _hud?.ShowFeedback(db <= 0.1f
                 ? Prism.Core.I18n.L10n.T("Усиление выкл", "Підсилення вимкн", "Boost off")
                 : Prism.Core.I18n.L10n.T($"Усиление +{db:0} dB", $"Підсилення +{db:0} dB", $"Boost +{db:0} dB"));
+        };
+        hud.SetNightModeRequested += enabled =>
+        {
+            _nightModeAudio = enabled;
+            _container.SettingsRepo.UpdateSettings(s => s with { NightModeAudio = enabled });
+            _mpv.SetAudioFilters(_boostDb, _nightModeAudio);
+            _hud?.ShowFeedback($"{L10n.Current.NightModeDrc}: {(enabled ? L10n.T("Вкл", "Увімк", "On") : L10n.T("Выкл", "Вимк", "Off"))}");
+        };
+        hud.SetSleepTimerMinutesRequested += mins =>
+        {
+            _sleepEndOfEpisode = false;
+            _sleepTargetUtcMs = mins > 0 ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + mins * 60_000L : null;
+            _lastSleepBadge = null;
+            UpdateSleepBadgeAndFeedback(mins > 0
+                ? L10n.T($"Таймер сна: {mins} мин", $"Таймер сну: {mins} хв", $"Sleep timer: {mins}m")
+                : L10n.T("Таймер сна выкл", "Таймер сну вимкн", "Sleep timer off"));
+        };
+        hud.SetSleepEndOfEpisodeRequested += enabled =>
+        {
+            _sleepTargetUtcMs = null;
+            _sleepEndOfEpisode = enabled;
+            _lastSleepBadge = null;
+            UpdateSleepBadgeAndFeedback(enabled
+                ? L10n.Current.SleepEndOfEpisode
+                : L10n.T("Таймер сна выкл", "Таймер сну вимкн", "Sleep timer off"));
         };
         hud.AdjustAudioDelayRequested += delta =>
         {
@@ -559,8 +598,16 @@ public sealed class PlayerView : UserControl, IDisposable
         _lastStats = null;
         _autoAdvanced = false;
         _nextCountdownSec = null;
+        _aniSkipIntervals = new();
+        _lastDisplayedAniSkip = null;
+        _lastAutoSkippedId = null;
+        _smartNextEnqueued = false;
+        _traktStarted = false;
+        _traktScrobbled = false;
+        _shikiScrobbled = false;
         _countdownTimer.Stop();
         _hud?.UpdateCountdown(null, null);
+        _hud?.UpdateAniSkipState(null);
 
         var epLabel = cur.Season > 0 && cur.Episode > 0 ? $"S{cur.Season:00}E{cur.Episode:00}" : "";
         var displayTitle = !string.IsNullOrWhiteSpace(_queue.MediaTitle) ? _queue.MediaTitle! : cur.Title;
@@ -573,7 +620,7 @@ public sealed class PlayerView : UserControl, IDisposable
         _ = Task.Run(() =>
         {
             _mpv.LoadFile(cur.StreamUrl);
-            _mpv.SetAudioBoostDb(_boostDb);
+            _mpv.SetAudioFilters(_boostDb, _nightModeAudio);
             _mpv.SetSpeed(_speed);
             _mpv.SetVolume(_volume);
             _mpv.SetMute(_isMuted);
@@ -583,6 +630,7 @@ public sealed class PlayerView : UserControl, IDisposable
         _discordRpc.SetWatching(BuildDiscordWatchInfo(0, _queue.RuntimeMinutes * 60.0, false), force: true);
 
         _ = EnsureRichMetadataAsync();
+        _ = LoadAniSkipForEpisodeAsync(cur);
         _ = RestoreTimelineIfSavedAsync(cur);
     }
 
@@ -640,6 +688,102 @@ public sealed class PlayerView : UserControl, IDisposable
             _lastPaused = paused;
             _lastBuffering = isBuffering;
 
+            // Sleep timer countdown
+            if (_sleepTargetUtcMs is { } sleepTarget)
+            {
+                var remMs = sleepTarget - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                if (remMs <= 0)
+                {
+                    _sleepTargetUtcMs = null;
+                    _lastSleepBadge = null;
+                    _hud?.UpdateSleepTimerBadge(null);
+                    _mpv.SetPaused(true);
+                    _hud?.ShowFeedback(L10n.Current.SleepTimerTitle);
+                }
+                else
+                {
+                    var remSec = (int)(remMs / 1000);
+                    var badge = $"{remSec / 60:00}:{remSec % 60:00}";
+                    if (badge != _lastSleepBadge)
+                    {
+                        _lastSleepBadge = badge;
+                        _hud?.UpdateSleepTimerBadge(badge);
+                    }
+                }
+            }
+
+            // AniSkip & Smart Downloads & Tracker Auto-Scrobble
+            if (dur > 0)
+            {
+                var settings = _container.SettingsRepo.CurrentSettings;
+                var pct = (pos / dur) * 100.0;
+
+                if (_aniSkipIntervals.Count > 0 && settings.AniSkipEnabled)
+                {
+                    var posMs = (long)(pos * 1000.0);
+                    var hit = _aniSkipIntervals.FirstOrDefault(x => posMs >= x.StartMs && posMs < x.EndMs - 1500);
+                    if (!Equals(hit, _lastDisplayedAniSkip))
+                    {
+                        _lastDisplayedAniSkip = hit;
+                        _hud?.UpdateAniSkipState(hit);
+                    }
+                    if (hit is not null && settings.AutoSkipIntro)
+                    {
+                        var skipKey = $"{hit.SkipType}_{hit.StartMs}";
+                        if (_lastAutoSkippedId != skipKey)
+                        {
+                            _lastAutoSkippedId = skipKey;
+                            SeekWithCooldown(hit.EndMs / 1000.0, relative: false);
+                            _hud?.ShowFeedback(L10n.T($"Автопропуск: {hit.Label}", $"Автопропуск: {hit.Label}", $"Auto-skipped: {hit.Label}"));
+                        }
+                    }
+                }
+
+                if (!_smartNextEnqueued && settings.SmartDownloadsEnabled && pct >= 35.0 &&
+                    _queue.Items is { Count: > 0 } items && _queue.CurrentIndex + 1 < items.Count)
+                {
+                    _smartNextEnqueued = true;
+                    var next = items[_queue.CurrentIndex + 1];
+                    _ = _container.DownloadManager.EnqueueSmartNextIfEligibleAsync(new DownloadRequest(
+                        next.StreamUrl,
+                        next.Title,
+                        SourceType: string.IsNullOrWhiteSpace(_queue.TorrHash) ? "ONLINE" : "TORRENT",
+                        CardId: _queue.CardId,
+                        MediaType: _queue.MediaType,
+                        Season: next.Season,
+                        Episode: next.Episode,
+                        PosterPath: _queue.PosterPath,
+                        TorrHash: _queue.TorrHash,
+                        TorrFileId: next.FileIndex));
+                }
+
+                if (settings.TraktAutoScrobble)
+                {
+                    if (!_traktStarted)
+                    {
+                        _traktStarted = true;
+                        _ = TryScrobbleTraktAsync("start", pct);
+                    }
+                    else if (paused != _lastPaused || stateChanged)
+                    {
+                        _ = TryScrobbleTraktAsync(paused ? "pause" : "start", pct);
+                    }
+                    if (!_traktScrobbled && pct >= 85.0)
+                    {
+                        _traktScrobbled = true;
+                        _ = TryScrobbleTraktAsync("stop", pct);
+                    }
+                }
+
+                if (!_shikiScrobbled && pct >= 88.0 && settings.ShikimoriAutoScrobble &&
+                    !string.IsNullOrWhiteSpace(settings.ShikimoriAccessToken) && _resolvedMalId > 0)
+                {
+                    _shikiScrobbled = true;
+                    var epNum = Math.Max(1, CurrentItem().Episode);
+                    _ = _container.TrackerSync.ScrobbleShikimoriEpisodeAsync(settings.ShikimoriAccessToken, _resolvedMalId, epNum);
+                }
+            }
+
             if (hudVisible || isBuffering || stateChanged)
             {
                 _hud?.UpdatePlaybackState(pos, dur, paused, isBuffering, _seekCooldownUntilMs, _lastStats, _isFullscreen);
@@ -647,10 +791,18 @@ public sealed class PlayerView : UserControl, IDisposable
 
             if (dur > 0 || stateChanged)
             {
-                _discordRpc.SetWatching(BuildDiscordWatchInfo(pos, dur, paused), force: durLoadedNow || paused != _lastPaused);
+                _discordRpc.SetWatching(BuildDiscordWatchInfo(pos, dur, paused), force: durLoadedNow || stateChanged);
             }
 
-            if (eof && !_autoAdvanced && _container.SettingsRepo.CurrentSettings.AutoPlayNextEpisode &&
+            if (eof && _sleepEndOfEpisode)
+            {
+                _sleepEndOfEpisode = false;
+                _lastSleepBadge = null;
+                _hud?.UpdateSleepTimerBadge(null);
+                _mpv.SetPaused(true);
+                _hud?.ShowFeedback(L10n.Current.SleepEndOfEpisode);
+            }
+            else if (eof && !_autoAdvanced && _container.SettingsRepo.CurrentSettings.AutoPlayNextEpisode &&
                 _queue.Items is not null && _queue.CurrentIndex + 1 < _queue.Items.Count)
             {
                 _autoAdvanced = true;
@@ -851,12 +1003,77 @@ public sealed class PlayerView : UserControl, IDisposable
         }
     }
 
+    private void UpdateSleepBadgeAndFeedback(string feedback)
+    {
+        if (_sleepEndOfEpisode)
+            _hud?.UpdateSleepTimerBadge("EP");
+        else if (_sleepTargetUtcMs is { } target)
+        {
+            var remSec = Math.Max(0, (int)((target - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) / 1000));
+            _hud?.UpdateSleepTimerBadge($"{remSec / 60:00}:{remSec % 60:00}");
+        }
+        else
+            _hud?.UpdateSleepTimerBadge(null);
+
+        _hud?.ShowFeedback(feedback);
+    }
+
+    private async Task LoadAniSkipForEpisodeAsync(PlaybackEpisodeItem cur)
+    {
+        try
+        {
+            var s = _container.SettingsRepo.CurrentSettings;
+            var needMal = s.AniSkipEnabled || s.ShikimoriAutoScrobble;
+            if (!needMal) return;
+
+            if (_resolvedMalId <= 0)
+            {
+                var queryTitle = !string.IsNullOrWhiteSpace(_queue.MediaTitle) ? _queue.MediaTitle! : cur.Title;
+                if (string.IsNullOrWhiteSpace(queryTitle)) return;
+                var match = await _container.TrackerSync.LookupShikimoriAnimeAsync(queryTitle, "");
+                if (match is not null)
+                    _resolvedMalId = match.MalId;
+            }
+
+            if (_disposed || _resolvedMalId <= 0 || !s.AniSkipEnabled) return;
+            var epNum = cur.Episode > 0 ? cur.Episode : 1;
+            var intervals = await _container.TrackerSync.FetchAniSkipIntervalsAsync(_resolvedMalId, epNum);
+            if (!_disposed)
+                Dispatcher.UIThread.Post(() => _aniSkipIntervals = intervals);
+        }
+        catch
+        {
+            // non-fatal
+        }
+    }
+
+    private Task TryScrobbleTraktAsync(string action, double progressPercent)
+    {
+        var s = _container.SettingsRepo.CurrentSettings;
+        if (!s.TraktAutoScrobble || string.IsNullOrWhiteSpace(s.TraktClientId) ||
+            string.IsNullOrWhiteSpace(s.TraktAccessToken) || _queue.CardId <= 0)
+            return Task.CompletedTask;
+
+        var cur = CurrentItem();
+        return _container.TrackerSync.ScrobbleTraktAsync(
+            s.TraktClientId,
+            s.TraktAccessToken,
+            action,
+            _queue.CardId,
+            _queue.MediaType,
+            cur.Season,
+            cur.Episode,
+            Math.Clamp(progressPercent, 0, 100));
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         _tickTimer.Stop();
         _countdownTimer.Stop();
+        if (_traktStarted && !_traktScrobbled && _lastDur > 0)
+            _ = TryScrobbleTraktAsync("pause", (_lastPos / _lastDur) * 100.0);
         DestroyHudOverlay();
         _smtc.PlayRequested -= _smtcPlayHandler;
         _smtc.PauseRequested -= _smtcPauseHandler;
@@ -1051,6 +1268,71 @@ public sealed class SettingsView : UserControl
         var torrLoginBox = new TextBox { Watermark = L10n.T("Логин (опц.)", "Логін (опц.)", "Login (opt.)"), Text = s.TorrserverLogin, Width = 135 };
         var torrPassBox = new TextBox { Watermark = L10n.T("Пароль", "Пароль", "Password"), PasswordChar = '•', Text = s.TorrserverPassword, Width = 135 };
 
+        var profCombo = new ComboBox { Width = 240 };
+        var profNameBox = new TextBox { Watermark = L10n.T("Имя профиля (напр. Дом NAS)", "Назва профілю (напр. Дім NAS)", "Profile name (e.g. Home NAS)"), Width = 180 };
+        var addProfBtn = new Button { Content = L10n.T("Добавить", "Додати", "Add") };
+        var delProfBtn = new Button { Content = L10n.T("Удалить", "Видалити", "Delete") };
+        var profUpdating = false;
+
+        void RefreshProfileCombo()
+        {
+            profUpdating = true;
+            try
+            {
+                var cur = _container.SettingsRepo.CurrentSettings;
+                var opts = new List<LabeledOption<string>>
+                {
+                    new("", L10n.T("По умолчанию (встроенный / ручной)", "За замовчуванням (вбудований / ручний)", "Default (embedded / manual)"))
+                };
+                foreach (var p in cur.TorrserverProfiles)
+                    opts.Add(new LabeledOption<string>(p.Id, $"{p.Name} ({p.Url})"));
+                profCombo.ItemsSource = opts;
+                var idx = opts.FindIndex(o => o.Value == cur.ActiveTorrServerProfileId);
+                profCombo.SelectedIndex = idx >= 0 ? idx : 0;
+                delProfBtn.IsEnabled = !string.IsNullOrEmpty(cur.ActiveTorrServerProfileId) && cur.TorrserverProfiles.Any(p => p.Id == cur.ActiveTorrServerProfileId);
+            }
+            finally { profUpdating = false; }
+        }
+        RefreshProfileCombo();
+
+        profCombo.SelectionChanged += (_, _) =>
+        {
+            if (profUpdating) return;
+            if (profCombo.SelectedItem is LabeledOption<string> sel)
+            {
+                _container.SettingsRepo.UpdateSettings(x => x with { ActiveTorrServerProfileId = sel.Value });
+                delProfBtn.IsEnabled = !string.IsNullOrEmpty(sel.Value);
+            }
+        };
+        addProfBtn.Click += (_, _) =>
+        {
+            var url = (extTorrBox.Text ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(url)) url = $"http://127.0.0.1:{_container.SettingsRepo.CurrentSettings.EmbeddedTorrServerPort}";
+            var name = (profNameBox.Text ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(name)) name = url;
+            var login = (torrLoginBox.Text ?? "").Trim();
+            var pass = torrPassBox.Text ?? "";
+            var prof = new TorrServerProfile(Guid.NewGuid().ToString("N")[..8], name, url, !string.IsNullOrWhiteSpace(login), login, pass);
+            _container.SettingsRepo.UpdateSettings(x => x with
+            {
+                TorrserverProfiles = x.TorrserverProfiles.Append(prof).ToArray(),
+                ActiveTorrServerProfileId = prof.Id
+            });
+            profNameBox.Text = "";
+            RefreshProfileCombo();
+        };
+        delProfBtn.Click += (_, _) =>
+        {
+            var curId = _container.SettingsRepo.CurrentSettings.ActiveTorrServerProfileId;
+            if (string.IsNullOrEmpty(curId)) return;
+            _container.SettingsRepo.UpdateSettings(x => x with
+            {
+                TorrserverProfiles = x.TorrserverProfiles.Where(p => p.Id != curId).ToArray(),
+                ActiveTorrServerProfileId = ""
+            });
+            RefreshProfileCombo();
+        };
+
         embeddedSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { UseEmbeddedTorrServer = embeddedSw.IsChecked == true });
         autoTorrSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { AutoStartEmbeddedTorrServer = autoTorrSw.IsChecked == true });
         preloadSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { TorrserverPreload = preloadSw.IsChecked == true });
@@ -1089,6 +1371,10 @@ public sealed class SettingsView : UserControl
             Spacing = 2,
             Children =
             {
+                UiFactory.SettingRow(L10n.T("Профиль сервера", "Профіль сервера", "Server profile"), L10n.T("Быстрое переключение между несколькими TorrServer", "Швидке перемикання між кількома TorrServer", "Quickly switch between multiple TorrServer instances"), new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { profCombo, delProfBtn } }),
+                UiFactory.Divider(),
+                UiFactory.SettingRow(L10n.T("Сохранить профиль из полей ниже", "Зберегти профіль із полів нижче", "Save profile from fields below"), L10n.T("Берёт URL, логин и пароль из полей внешнего сервера", "Бере URL, логін і пароль із полів зовнішнього сервера", "Saves current external URL, username and password as a profile"), new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { profNameBox, addProfBtn } }),
+                UiFactory.Divider(),
                 UiFactory.SettingRow(L10n.T("Встроенный TorrServer", "Вбудований TorrServer", "Embedded TorrServer"), L10n.T("Автоматически запускать локальный сервер для стриминга торрентов", "Автоматично запускати локальний сервер для стримінгу торентів", "Automatically run local server for torrent streaming"), embeddedSw),
                 UiFactory.Divider(),
                 UiFactory.SettingRow(L10n.T("Автозапуск при старте Prism", "Автозапуск під час старту Prism", "Auto-start with Prism"), L10n.T("Поднимать локальный сервер сразу при открытии приложения", "Запускати локальний сервер одразу при відкритті застосунку", "Start local server immediately on app launch"), autoTorrSw),
@@ -1161,6 +1447,39 @@ public sealed class SettingsView : UserControl
             };
         };
 
+        var defSortOpts = new[]
+        {
+            new LabeledOption<TorrentSort>(TorrentSort.Popular, L10n.T("По популярности", "За популярністю", "By popularity")),
+            new LabeledOption<TorrentSort>(TorrentSort.Seeders, L10n.T("По сидам", "За сідами", "By seeders")),
+            new LabeledOption<TorrentSort>(TorrentSort.Size, L10n.T("По размеру", "За розміром", "By size")),
+            new LabeledOption<TorrentSort>(TorrentSort.Name, L10n.T("По названию", "За назвою", "By name")),
+            new LabeledOption<TorrentSort>(TorrentSort.Tracker, L10n.T("По трекеру", "За трекером", "By tracker"))
+        };
+        var defSortBox = MakeCombo(defSortOpts, x => x.Value == s.DefaultTorrentSort, 200);
+        defSortBox.SelectionChanged += (_, _) =>
+        {
+            if (defSortBox.SelectedItem is LabeledOption<TorrentSort> ds)
+                _container.SettingsRepo.UpdateSettings(x => x with { DefaultTorrentSort = ds.Value });
+        };
+
+        var hideCamSw = new ToggleSwitch { IsChecked = s.HideCamRipTorrents, OnContent = onTxt, OffContent = offTxt };
+        hideCamSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { HideCamRipTorrents = hideCamSw.IsChecked == true });
+
+        var prefVoicesBox = new TextBox
+        {
+            Watermark = "LostFilm, HDRezka, AniDUB",
+            Text = string.Join(", ", s.PreferredTorrentVoices),
+            Width = 280
+        };
+        prefVoicesBox.TextChanged += (_, _) =>
+        {
+            var voices = (prefVoicesBox.Text ?? "")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            _container.SettingsRepo.UpdateSettings(x => x with { PreferredTorrentVoices = voices });
+        };
+
         root.Children.Add(SectionHeader("🔍", L10n.T("Поиск торрентов (Парсер)", "Пошук торентів (Парсер)", "Torrent Search (Parser)")));
         root.Children.Add(UiFactory.SurfaceCard(new StackPanel
         {
@@ -1174,6 +1493,12 @@ public sealed class SettingsView : UserControl
                 UiFactory.SettingRow(L10n.T("Адрес парсера (URL)", "Адреса парсера (URL)", "Parser URL"), L10n.T("Основной адрес Jackett, JacRed или Prowlarr", "Основна адреса Jackett, JacRed або Prowlarr", "Primary URL for Jackett, JacRed, or Prowlarr"), jackUrlBox),
                 UiFactory.Divider(),
                 UiFactory.SettingRow("API Key", L10n.T("Оставьте пустым для публичных зеркал JacRed", "Залиште порожнім для публічних дзеркал JacRed", "Leave empty for public JacRed mirrors"), jackKeyBox),
+                UiFactory.Divider(),
+                UiFactory.SettingRow(L10n.T("Сортировка торрентов по умолчанию", "Сортування торентів за замовчуванням", "Default torrent sort"), L10n.T("Применяется при открытии списка раздач", "Застосовується при відкритті списку роздач", "Applied when opening torrent search results"), defSortBox),
+                UiFactory.Divider(),
+                UiFactory.SettingRow(str.HideCamRip, L10n.T("Фильтровать экранки (CAMRip, TS, TC, Screener)", "Фільтрувати екранки (CAMRip, TS, TC, Screener)", "Filter out CAMRip, TS, TC, and Screener releases"), hideCamSw),
+                UiFactory.Divider(),
+                UiFactory.SettingRow(L10n.T("Приоритетные озвучки", "Пріоритетні озвучки", "Preferred voiceovers"), L10n.T("Через запятую — поднимаются вверх при сортировке по популярности (★)", "Через кому — піднімаються вгору при сортуванні за популярністю (★)", "Comma-separated — boosted in Popular sort & marked ★"), prefVoicesBox),
                 UiFactory.Divider(),
                 UiFactory.SettingRow(L10n.T("Тест подключения", "Тест підключення", "Connection test"), L10n.T("Пробный запрос к индексатору", "Пробний запит до індексатора", "Sample query to the indexer"), new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { testParserTxt, testParserBtn } })
             }
@@ -1255,6 +1580,9 @@ public sealed class SettingsView : UserControl
 
         var smtcSw = new ToggleSwitch { IsChecked = s.WindowsSmtcEnabled, OnContent = onTxt, OffContent = offTxt, IsEnabled = OperatingSystem.IsWindows() };
         var traySw = new ToggleSwitch { IsChecked = s.MinimizeToTrayOnClose, OnContent = onTxt, OffContent = offTxt };
+        var nightModeSw = new ToggleSwitch { IsChecked = s.NightModeAudio, OnContent = onTxt, OffContent = offTxt };
+        var aniSkipSw = new ToggleSwitch { IsChecked = s.AniSkipEnabled, OnContent = onTxt, OffContent = offTxt };
+        var autoSkipSw = new ToggleSwitch { IsChecked = s.AutoSkipIntro, OnContent = onTxt, OffContent = offTxt };
 
         hwSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { HardwareDecoding = hwSw.IsChecked == true });
         autoNextSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { AutoPlayNextEpisode = autoNextSw.IsChecked == true });
@@ -1277,6 +1605,9 @@ public sealed class SettingsView : UserControl
         };
         smtcSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { WindowsSmtcEnabled = smtcSw.IsChecked == true });
         traySw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { MinimizeToTrayOnClose = traySw.IsChecked == true });
+        nightModeSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { NightModeAudio = nightModeSw.IsChecked == true });
+        aniSkipSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { AniSkipEnabled = aniSkipSw.IsChecked == true });
+        autoSkipSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { AutoSkipIntro = autoSkipSw.IsChecked == true });
 
         root.Children.Add(SectionHeader("🎬", OperatingSystem.IsWindows()
             ? L10n.T("Плеер и интеграция с Windows", "Плеєр та інтеграція з Windows", "Player & Windows Integration")
@@ -1288,9 +1619,15 @@ public sealed class SettingsView : UserControl
             {
                 UiFactory.SettingRow(L10n.T("Аппаратное декодирование", "Апаратне декодування", "Hardware decoding"), OperatingSystem.IsWindows() ? L10n.T("D3D11 / DXVA2 GPU-ускорение для плавного 4K HDR", "D3D11 / DXVA2 GPU-прискорення для плавного 4K HDR", "D3D11 / DXVA2 GPU acceleration for smooth 4K HDR") : L10n.T("VA-API / NVDEC / Vulkan GPU-ускорение через libmpv OpenGL", "VA-API / NVDEC / Vulkan GPU-прискорення через libmpv OpenGL", "VA-API / NVDEC / Vulkan GPU acceleration via libmpv OpenGL"), hwSw),
                 UiFactory.Divider(),
+                UiFactory.SettingRow(str.NightModeDrc, L10n.T("Выравнивать тихие диалоги и приглушать громкие взрывы (dynaudnorm)", "Вирівнювати тихі діалоги й приглушувати гучні вибухи (dynaudnorm)", "Balance quiet dialogue and tame loud explosions (dynaudnorm)"), nightModeSw),
+                UiFactory.Divider(),
                 UiFactory.SettingRow(L10n.T("Шаг перемотки стрелками", "Крок перемотування стрілками", "Arrow key seek step"), L10n.T("Интервал перемотки клавишами ← / →", "Інтервал перемотування клавішами ← / →", "Seek interval for ← / → keys"), rewindBox),
                 UiFactory.Divider(),
                 UiFactory.SettingRow(L10n.T("Кнопка пропуска заставки", "Кнопка пропуску заставки", "Skip intro button"), L10n.T("Длительность скачка кнопкой «Пропустить» в плеере", "Тривалість стрибка кнопкою «Пропустити» у плеєрі", "Jump duration for the Skip button in player"), skipIntroBox),
+                UiFactory.Divider(),
+                UiFactory.SettingRow(L10n.T("AniSkip (таймкоды опенингов/эндингов)", "AniSkip (таймкоди опенінгів/ендингів)", "AniSkip (OP/ED markers)"), L10n.T("Автоматически определять вступления и концовки аниме по базе AniSkip", "Автоматично визначати вступи та кінцівки аніме за базою AniSkip", "Detect anime OP/ED timestamps via AniSkip"), aniSkipSw),
+                UiFactory.Divider(),
+                UiFactory.SettingRow(L10n.T("Автопропуск OP/ED", "Автопропуск OP/ED", "Auto-skip OP/ED"), L10n.T("Пропускать найденные AniSkip интервалы без нажатия кнопки", "Пропускати знайдені AniSkip інтервали без натискання кнопки", "Automatically jump past detected AniSkip intervals"), autoSkipSw),
                 UiFactory.Divider(),
                 UiFactory.SettingRow(L10n.T("Таймкоды и продолжение", "Таймкоди та продовження", "Timelines & resume"), L10n.T("Автоматически возобновлять просмотр с места остановки", "Автоматично відновлювати перегляд з місця зупинки", "Automatically resume playback from where you left off"), resumeBox),
                 UiFactory.Divider(),
@@ -1333,6 +1670,9 @@ public sealed class SettingsView : UserControl
         var concOpts = Enumerable.Range(1, 5).Select(n => new LabeledOption<int>(n, $"{n} {L10n.T(n == 1 ? "поток" : n < 5 ? "потока" : "потоков", n == 1 ? "потік" : n < 5 ? "потоки" : "потоків", n == 1 ? "stream" : "streams")}")).ToList();
         var concBox = MakeCombo(concOpts, x => x.Value == s.MaxConcurrentDownloads, 150);
         concBox.SelectionChanged += (_, _) => { if (concBox.SelectedItem is LabeledOption<int> c) _container.SettingsRepo.UpdateSettings(x => x with { MaxConcurrentDownloads = c.Value }); };
+
+        var smartDlSw = new ToggleSwitch { IsChecked = s.SmartDownloadsEnabled, OnContent = onTxt, OffContent = offTxt };
+        smartDlSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { SmartDownloadsEnabled = smartDlSw.IsChecked == true });
 
         var cacheTxt = new TextBlock { Text = _images is not null ? L10n.T($"Занято: {TorrentTitleParser.FormatBytes(_images.GetDiskCacheBytes())}", $"Зайнято: {TorrentTitleParser.FormatBytes(_images.GetDiskCacheBytes())}", $"Used: {TorrentTitleParser.FormatBytes(_images.GetDiskCacheBytes())}") : "", Opacity = 0.78, VerticalAlignment = VerticalAlignment.Center };
         var clearCacheBtn = new Button { Content = L10n.T("Очистить кэш", "Очистити кеш", "Clear cache") };
@@ -1400,6 +1740,8 @@ public sealed class SettingsView : UserControl
                 UiFactory.SettingRow(L10n.T("Папка загрузок", "Папка завантажень", "Downloads folder"), L10n.T("Куда сохраняются офлайн-фильмы и сериалы", "Куди зберігаються офлайн-фільми та серіали", "Where offline movies and series are saved"), new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { dlDirBox, pickDirBtn, openDirBtn } }),
                 UiFactory.Divider(),
                 UiFactory.SettingRow(L10n.T("Параллельных загрузок", "Паралельних завантажень", "Concurrent downloads"), L10n.T("Максимум одновременных скачиваний", "Максимум одночасних завантажень", "Maximum simultaneous downloads"), concBox),
+                UiFactory.Divider(),
+                UiFactory.SettingRow(L10n.T("Умные загрузки (Smart Downloads)", "Розумні завантаження (Smart Downloads)", "Smart Downloads (next episode)"), L10n.T("Автоматически скачивать следующую серию после просмотра ≥35%", "Автоматично завантажувати наступну серію після перегляду ≥35%", "Auto-download the next episode once ≥35% watched"), smartDlSw),
                 UiFactory.Divider(),
                 UiFactory.SettingRow(L10n.T("Приём видео с телефона (LAN Cast)", "Прийом відео з телефону (LAN Cast)", "Receive video from phone (LAN Cast)"), L10n.T($"Адрес ПК в локальной сети: {LanCastServer.GetLocalIpHint()}:{s.LanReceiverPort} (перезапуск при смене)", $"Адреса ПК у локальній мережі: {LanCastServer.GetLocalIpHint()}:{s.LanReceiverPort} (перезапуск при зміні)", $"PC LAN address: {LanCastServer.GetLocalIpHint()}:{s.LanReceiverPort} (restart on change)"), lanCastSw),
                 UiFactory.Divider(),
