@@ -1,5 +1,43 @@
 # Changelog
 
+## v1.5.0 — Cinema UI Redesign, Mood Picker, Release Timetable, Person Cards & Web Remote (Windows & Linux)
+
+### English
+- **Cinema UI Redesign:**
+  - Seamless edge-to-edge Hero banners on Home and Title Details with smooth gradient scrims blending directly into the `#0B0C10` dark canvas, crisp drop-shadowed posters, and unified SVG `PathIcon` controls.
+  - Wide `16:9` Continue Watching cards with live progress bars on Home, `16:9` TV episode still cards (`StillPath`) with watched checkmarks and playback progress, and hidden horizontal carousel scrollbars while keeping smooth arrow/wheel navigation.
+  - Redesigned Torrent list cards with semantic quality/HDR/Dolby Vision/voiceover pill badges, color-coded seeder status dots, preferred-voice highlighting, and vector action buttons.
+  - Unified **Library** navigation hub (`LibraryHubView`) with instant in-place switching between **Bookmarks**, **History**, and **Release Timetable**.
+- **Mood Picker ("What to Watch?"):**
+  - Integrated directly into the Home Hero action row with genre, era, minimum rating, and movie/series filters plus an instant randomizer.
+- **Release Timetable, Person Detail & Bookmarks:**
+  - New **Release Timetable** calendar for upcoming TV episodes (`Today`, `Tomorrow`, `This Week`, `Next Week`).
+  - Interactive **Actor & Director Detail** pages (`PersonDetailView`) with biography and filmography carousels.
+  - Expanded 7-category **Bookmark Picker** (`Favorite`, `Watch later`, `Watching`, `Watched`, `Dropped`, `Scheduled`, `History`).
+- **Browser Web Remote & Smart Resume:**
+  - Built-in mobile-friendly **Web Remote UI** served at `http://<lan-ip>:8195/` for controlling playback from any browser on the local network.
+  - Interactive **Ask where to resume** HUD prompt alongside `Auto` and `Start from beginning` playback modes.
+
+### Українська
+- **Оновлений кіно-інтерфейс:**
+  - Повноширинний безрамковий Hero на Головній та в картці тайтла з плавним розчиненням у темний фон `#0B0C10`, векторними SVG-іконками `PathIcon` і прихованими скроллбарами каруселей.
+  - Широкі `16:9` картки «Продовжити перегляд» із прогрес-баром на Головній, `16:9` картки серій із кадрами (`StillPath`) та відмітками перегляду, а також нові картки торентів із кольоровими бейджами якості, HDR, озвучок та статусу сідів.
+  - Єдиний розділ **Бібліотека** (`LibraryHubView`) зі швидким перемиканням між **Закладками**, **Історією** та **Календарем виходів**.
+- **«Що подивитися?» (Mood Picker), Календар і Сторінки персон:**
+  - Підбір фільму чи серіалу за настроєм прямо з головного екрана, розклад виходу серій, картки акторів/режисерів із біографією та фільмографією, а також 7 категорій закладок.
+- **Веб-пульт у браузері та розумне продовження:**
+  - Вбудований веб-пульт на `http://<lan-ip>:8195/` для керування плеєром з будь-якого смартфона в локальній мережі та вибір позиції продовження (`ResumeMode.Ask`).
+
+### Русский
+- **Обновлённый кино-интерфейс:**
+  - Полноширинный безрамочный Hero на Главной и странице тайтла с плавным переходом в фон `#0B0C10`, векторными SVG-иконками `PathIcon` и скрытыми полосами прокрутки каруселей.
+  - Широкие `16:9` карточки «Продолжить просмотр» с прогресс-баром на Главной, `16:9` карточки серий с кадрами (`StillPath`) и отметкой просмотра, а также обновлённые карточки торрентов с цветными пилюлями качества, HDR, озвучек и индикатором сидов.
+  - Единый раздел **Библиотека** (`LibraryHubView`) с быстрым переключением между **Закладками**, **Историей** и **Календарём выходов**.
+- **«Что посмотреть?» (Mood Picker), Календарь и Персоны:**
+  - Подбор случайного фильма/сериала по жанру, эпохе и рейтингу прямо из Hero-ряда, расписание ближайших серий, страницы актёров и режиссёров с фильмографией и расширенный выбор из 7 категорий закладок.
+- **Веб-пульт в браузере и выбор позиции продолжения:**
+  - Мобильный веб-пульт на `http://<lan-ip>:8195/` для управления плеером с телефона без доп. приложений и интерактивный выбор в HUD (`ResumeMode.Ask`).
+
 ## v1.4.0 — LAN Remote Control & Sync, Smart Player, Trackers & Watch Stats (Windows & Linux)
 
 ### English

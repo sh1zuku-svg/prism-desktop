@@ -44,7 +44,7 @@ public sealed record AniSkipInterval(
 /// </summary>
 public sealed class TrackerSyncService
 {
-    private const string UserAgent = "PrismDesktop/1.4.0 (https://github.com/sh1zuku-svg/prism-desktop)";
+    private const string UserAgent = "PrismDesktop/1.5.0 (https://github.com/sh1zuku-svg/prism-desktop)";
     private readonly HttpClient _http;
 
     public TrackerSyncService(HttpClient http) => _http = http;
