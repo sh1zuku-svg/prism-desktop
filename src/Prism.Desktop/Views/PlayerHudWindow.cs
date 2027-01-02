@@ -104,6 +104,8 @@ public sealed class PlayerHudContent : UserControl
     private readonly Border _countdownCard;
     private readonly TextBlock _countdownTitleTxt = new() { FontSize = 16, FontWeight = FontWeight.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _countdownSubTxt = new() { FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#CBD5E1")), MaxWidth = 300, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly Border _resumeCard;
+    private readonly TextBlock _resumeTimeTxt = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#F5B841")), HorizontalAlignment = HorizontalAlignment.Left };
     private readonly Border _modalBackdrop;
     private readonly TextBlock _modalTitleTxt = new() { FontSize = 17, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White };
     private readonly StackPanel _modalBody = new() { Spacing = 8 };
@@ -133,7 +135,7 @@ public sealed class PlayerHudContent : UserControl
     private int _picGamma;
 
     public bool IsDraggingSeek => _isDraggingSeek;
-    public bool IsHudVisible => _hudVisible || _isModalOpen || _countdownCard.IsVisible;
+    public bool IsHudVisible => _hudVisible || _isModalOpen || _countdownCard.IsVisible || _resumeCard.IsVisible;
 
     public event Action? HudWoken;
     public event Action? ClosePlayerRequested;
@@ -163,6 +165,8 @@ public sealed class PlayerHudContent : UserControl
     public event Action<string?>? OpenExternalRequested;
     public event Action<KeyEventArgs>? ForwardKeyDown;
     public event Action<Cursor>? CursorChanged;
+    public event Action? ResumeConfirmed;
+    public event Action? ResumeDismissed;
 
     public PlayerHudContent(int rewindSeconds, int introSkipSeconds = 85)
     {
@@ -519,6 +523,55 @@ public sealed class PlayerHudContent : UserControl
             }
         };
 
+        var resumeConfirmBtn = new Button
+        {
+            Content = L10n.T("Продолжить", "Продовжити", "Continue"),
+            Classes = { "accent" },
+            Padding = new Thickness(14, 7),
+            Focusable = false
+        };
+        resumeConfirmBtn.Click += (_, _) =>
+        {
+            HideResumePrompt();
+            ResumeConfirmed?.Invoke();
+        };
+        var resumeDismissBtn = new Button
+        {
+            Content = str.StartFromBeginning,
+            Classes = { "hud-glass" },
+            Padding = new Thickness(14, 7),
+            Focusable = false
+        };
+        resumeDismissBtn.Click += (_, _) =>
+        {
+            HideResumePrompt();
+            ResumeDismissed?.Invoke();
+        };
+        _resumeCard = new Border
+        {
+            IsVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 24, 114),
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(20, 16),
+            Background = new SolidColorBrush(Color.FromArgb(232, 14, 16, 24)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(65, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            BoxShadow = new BoxShadows(new BoxShadow { Blur = 20, OffsetY = 6, Color = Color.FromArgb(145, 0, 0, 0) }),
+            Child = new StackPanel
+            {
+                Spacing = 10,
+                Children =
+                {
+                    new TextBlock { Text = str.ResumeFromTitle, FontSize = 15, FontWeight = FontWeight.Bold, Foreground = Brushes.White },
+                    _resumeTimeTxt,
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { resumeConfirmBtn, resumeDismissBtn } }
+                }
+            }
+        };
+        _resumeCard.PointerPressed += (_, e) => e.Handled = true;
+
         var closeModalBtn = GlassIconButton(PathClose, L10n.Current.Close, 16);
         closeModalBtn.Click += (_, _) => CloseModal();
         var modalHeader = new DockPanel { LastChildFill = false };
@@ -561,7 +614,7 @@ public sealed class PlayerHudContent : UserControl
         _root = new Grid
         {
             Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)),
-            Children = { _hudContainer, _bufferingCenter, _feedbackPill, _lockedPill, _countdownCard, _modalBackdrop }
+            Children = { _hudContainer, _bufferingCenter, _feedbackPill, _lockedPill, _countdownCard, _resumeCard, _modalBackdrop }
         };
 
         _singleClickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
@@ -693,6 +746,18 @@ public sealed class PlayerHudContent : UserControl
         _countdownTitleTxt.Text = L10n.T($"Следующая серия через {secondsLeft} с", $"Наступна серія через {secondsLeft} с", $"Next episode in {secondsLeft} s");
         _countdownSubTxt.Text = nextEpisodeTitle ?? "";
         _countdownCard.IsVisible = true;
+    }
+
+    public void ShowResumePrompt(string label)
+    {
+        _resumeTimeTxt.Text = label;
+        _resumeCard.IsVisible = true;
+        WakeHud();
+    }
+
+    public void HideResumePrompt()
+    {
+        _resumeCard.IsVisible = false;
     }
 
     public void UpdateMetadata(string title, string epLabel, bool hasEpisodes, bool hasNext)

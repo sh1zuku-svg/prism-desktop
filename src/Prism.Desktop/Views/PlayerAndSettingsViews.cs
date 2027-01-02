@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -80,6 +83,8 @@ public sealed class PlayerView : UserControl, IDisposable
     private bool _traktStarted;
     private bool _traktScrobbled;
     private bool _shikiScrobbled;
+    private double? _pendingResumeSec;
+    private CancellationTokenSource? _resumePromptCts;
 
     public PlayerView(
         PrismContainer container,
@@ -373,6 +378,23 @@ public sealed class PlayerView : UserControl, IDisposable
         hud.OpenExternalRequested += exe => LaunchExternal(exe);
         hud.ForwardKeyDown += ke => OnPlayerKeyDown(this, ke);
         hud.HudWoken += () => hud.UpdatePlaybackState(_lastPos, _lastDur, _lastPaused, _lastBuffering, _seekCooldownUntilMs, _lastStats, _isFullscreen);
+        hud.ResumeConfirmed += () =>
+        {
+            _resumePromptCts?.Cancel();
+            _resumePromptCts = null;
+            var sec = _pendingResumeSec;
+            _pendingResumeSec = null;
+            _hud?.HideResumePrompt();
+            if (sec is > 0)
+                SeekWithCooldown(sec.Value, relative: false);
+        };
+        hud.ResumeDismissed += () =>
+        {
+            _resumePromptCts?.Cancel();
+            _resumePromptCts = null;
+            _pendingResumeSec = null;
+            _hud?.HideResumePrompt();
+        };
 
         var cur = CurrentItem();
         var epLabel = cur.Season > 0 && cur.Episode > 0 ? $"S{cur.Season:00}E{cur.Episode:00}" : "";
@@ -605,9 +627,13 @@ public sealed class PlayerView : UserControl, IDisposable
         _traktStarted = false;
         _traktScrobbled = false;
         _shikiScrobbled = false;
+        _resumePromptCts?.Cancel();
+        _resumePromptCts = null;
+        _pendingResumeSec = null;
         _countdownTimer.Stop();
         _hud?.UpdateCountdown(null, null);
         _hud?.UpdateAniSkipState(null);
+        _hud?.HideResumePrompt();
 
         var epLabel = cur.Season > 0 && cur.Episode > 0 ? $"S{cur.Season:00}E{cur.Episode:00}" : "";
         var displayTitle = !string.IsNullOrWhiteSpace(_queue.MediaTitle) ? _queue.MediaTitle! : cur.Title;
@@ -639,12 +665,49 @@ public sealed class PlayerView : UserControl, IDisposable
         if (_queue.CardId <= 0) return;
         var key = PrismRepository.TimelineKey(_queue.CardId, _queue.MediaType, cur.Season, cur.Episode);
         var saved = await _container.Database.GetTimelineAsync(key);
-        if (saved is not null && saved.PositionMs > 10_000 && saved.Percent < 95 &&
-            _container.SettingsRepo.CurrentSettings.ResumeMode == ResumeMode.Continue)
+        if (saved is null || saved.PositionMs <= 10_000 || saved.Percent >= 95 || _disposed) return;
+
+        var mode = _container.SettingsRepo.CurrentSettings.ResumeMode;
+        if (mode == ResumeMode.Continue)
         {
             await Task.Delay(900);
             if (!_disposed) SeekWithCooldown(saved.PositionMs / 1000.0, relative: false);
         }
+        else if (mode == ResumeMode.Ask)
+        {
+            await Task.Delay(900);
+            if (_disposed) return;
+            var resumeSec = saved.PositionMs / 1000.0;
+            _pendingResumeSec = resumeSec;
+            _resumePromptCts?.Cancel();
+            var cts = new CancellationTokenSource();
+            _resumePromptCts = cts;
+            var label = FormatTime(resumeSec);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_disposed && !cts.IsCancellationRequested)
+                    _hud?.ShowResumePrompt(label);
+            });
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(12), cts.Token);
+                if (!_disposed && !cts.IsCancellationRequested)
+                {
+                    _pendingResumeSec = null;
+                    Dispatcher.UIThread.Post(() => _hud?.HideResumePrompt());
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // user responded or episode changed
+            }
+        }
+    }
+
+    private static string FormatTime(double sec)
+    {
+        var ts = TimeSpan.FromSeconds(Math.Max(0, sec));
+        return ts.TotalHours >= 1 ? ts.ToString(@"h\:mm\:ss") : ts.ToString(@"mm\:ss");
     }
 
     private void SwitchToEpisode(int newIndex)
@@ -1070,6 +1133,8 @@ public sealed class PlayerView : UserControl, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _resumePromptCts?.Cancel();
+        _resumePromptCts = null;
         _tickTimer.Stop();
         _countdownTimer.Stop();
         if (_traktStarted && !_traktScrobbled && _lastDur > 0)
@@ -1707,6 +1772,28 @@ public sealed class SettingsView : UserControl
         var lanCastSw = new ToggleSwitch { IsChecked = s.LanReceiverEnabled, OnContent = onTxt, OffContent = offTxt };
         lanCastSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { LanReceiverEnabled = lanCastSw.IsChecked == true });
 
+        var localLanIp = GetLanIpv4Address();
+        var remotePort = s.LanReceiverPort > 0 ? s.LanReceiverPort : 8195;
+        var remoteUrl = $"http://{localLanIp}:{remotePort}";
+        var remoteUrlTxt = new SelectableTextBlock
+        {
+            Text = remoteUrl,
+            FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var openRemoteBtn = new Button
+        {
+            Content = L10n.T("Открыть ↗", "Відкрити ↗", "Open ↗")
+        };
+        ToolTip.SetTip(openRemoteBtn, remoteUrl);
+        openRemoteBtn.Click += (_, _) =>
+        {
+            try { Process.Start(new ProcessStartInfo(remoteUrl) { UseShellExecute = true }); } catch { }
+        };
+
+        var epNotifSw = new ToggleSwitch { IsChecked = s.EpisodeNotificationsEnabled, OnContent = onTxt, OffContent = offTxt };
+        epNotifSw.IsCheckedChanged += (_, _) => _container.SettingsRepo.UpdateSettings(x => x with { EpisodeNotificationsEnabled = epNotifSw.IsChecked == true });
+
         var magnetBtn = new Button
         {
             Content = WindowsUriAssociation.IsMagnetRegistered()
@@ -1743,7 +1830,9 @@ public sealed class SettingsView : UserControl
                 UiFactory.Divider(),
                 UiFactory.SettingRow(L10n.T("Умные загрузки (Smart Downloads)", "Розумні завантаження (Smart Downloads)", "Smart Downloads (next episode)"), L10n.T("Автоматически скачивать следующую серию после просмотра ≥35%", "Автоматично завантажувати наступну серію після перегляду ≥35%", "Auto-download the next episode once ≥35% watched"), smartDlSw),
                 UiFactory.Divider(),
-                UiFactory.SettingRow(L10n.T("Приём видео с телефона (LAN Cast)", "Прийом відео з телефону (LAN Cast)", "Receive video from phone (LAN Cast)"), L10n.T($"Адрес ПК в локальной сети: {LanCastServer.GetLocalIpHint()}:{s.LanReceiverPort} (перезапуск при смене)", $"Адреса ПК у локальній мережі: {LanCastServer.GetLocalIpHint()}:{s.LanReceiverPort} (перезапуск при зміні)", $"PC LAN address: {LanCastServer.GetLocalIpHint()}:{s.LanReceiverPort} (restart on change)"), lanCastSw),
+                UiFactory.SettingRow(L10n.T("Приём видео с телефона (LAN Cast)", "Прийом відео з телефону (LAN Cast)", "Receive video from phone (LAN Cast)"), L10n.T($"Адрес ПК в локальной сети: {localLanIp}:{remotePort} (перезапуск при смене)", $"Адреса ПК у локальній мережі: {localLanIp}:{remotePort} (перезапуск при зміні)", $"PC LAN address: {localLanIp}:{remotePort} (restart on change)"), lanCastSw),
+                UiFactory.Divider(),
+                UiFactory.SettingRow(str.BrowserRemoteHint, L10n.T("Откройте этот адрес на телефоне или планшете в той же Wi-Fi сети для управления плеером", "Відкрийте цю адресу на телефоні чи планшеті в тій самій Wi-Fi мережі для керування плеєром", "Open this URL on any phone or tablet on the same Wi-Fi network for Web Remote"), new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { remoteUrlTxt, openRemoteBtn } }),
                 UiFactory.Divider(),
                 UiFactory.SettingRow(L10n.T("Ссылки magnet: и файлы .torrent", "Посилання magnet: та файли .torrent", "magnet: links & .torrent files"), OperatingSystem.IsWindows() ? L10n.T("Открывать торрент-ссылки из браузера напрямую в Prism Desktop", "Відкривати торент-посилання з браузера напряму в Prism Desktop", "Open browser torrent links directly in Prism Desktop") : L10n.T("Устанавливает ~/.local/share/applications/prism-desktop.desktop", "Встановлює ~/.local/share/applications/prism-desktop.desktop", "Installs ~/.local/share/applications/prism-desktop.desktop"), magnetBtn),
                 UiFactory.Divider(),
@@ -1751,11 +1840,32 @@ public sealed class SettingsView : UserControl
                 UiFactory.Divider(),
                 UiFactory.SettingRow(L10n.T("Резервная копия (ПК ↔ Телефон)", "Резервна копія (ПК ↔ Телефон)", "Backup (PC ↔ Phone)"), L10n.T("Экспорт и импорт закладок, таймкодов, истории и плагинов", "Експорт та імпорт закладок, таймкодів, історії та плагінів", "Export & import bookmarks, timelines, history, and plugins"), new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { exportBtn, importBtn } }),
                 UiFactory.Divider(),
+                UiFactory.SettingRow(L10n.T("Уведомления о новых сериях", "Сповіщення про нові серії", "New episode notifications"), L10n.T("Проверять выход новых эпизодов избранных сериалов и показывать уведомления", "Перевіряти вихід нових епізодів вибраних серіалів і показувати сповіщення", "Check for new episodes of bookmarked TV series and notify"), epNotifSw),
+                UiFactory.Divider(),
                 UiFactory.SettingRow($"Prism Desktop v{_container.Updater.CurrentVersion}", L10n.T("Проверка новых релизов на GitHub (sh1zuku-svg/prism-desktop)", "Перевірка нових релізів на GitHub (sh1zuku-svg/prism-desktop)", "Check new releases on GitHub (sh1zuku-svg/prism-desktop)"), checkUpdateBtn)
             }
         }));
 
         Content = new ScrollViewer { Content = root };
+    }
+
+    private static string GetLanIpv4Address()
+    {
+        try
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ua.Address))
+                        return ua.Address.ToString();
+                }
+            }
+        }
+        catch { }
+        return LanCastServer.GetLocalIpHint();
     }
 
     private static StackPanel SectionHeader(string icon, string title) => new()

@@ -60,7 +60,17 @@ public sealed record PrismStrings(
     string SleepEndOfEpisode,
     string WatchStatsTitle,
     string DeleteWatched,
-    string HideCamRip)
+    string HideCamRip,
+    string NavTimetable,
+    string MoodPickerTitle,
+    string MoodSpin,
+    string MoodSpinAgain,
+    string BrowserRemoteHint,
+    string ResumeFromTitle,
+    string StartFromBeginning,
+    string BookmarksPicker,
+    string PersonCreditsMovies,
+    string PersonCreditsTv)
 {
     public static readonly PrismStrings Ru = new(
         NavHome: "Главная",
@@ -122,7 +132,17 @@ public sealed record PrismStrings(
         SleepEndOfEpisode: "В конце серии",
         WatchStatsTitle: "Статистика просмотра",
         DeleteWatched: "Удалить просмотренные",
-        HideCamRip: "Без CAMRip");
+        HideCamRip: "Без CAMRip",
+        NavTimetable: "Календарь",
+        MoodPickerTitle: "Что посмотреть?",
+        MoodSpin: "Подобрать",
+        MoodSpinAgain: "Крутить ещё",
+        BrowserRemoteHint: "Веб-пульт в браузере",
+        ResumeFromTitle: "Продолжить просмотр?",
+        StartFromBeginning: "С начала",
+        BookmarksPicker: "Списки",
+        PersonCreditsMovies: "Фильмы с участием",
+        PersonCreditsTv: "Сериалы с участием");
 
     public static readonly PrismStrings Uk = new(
         NavHome: "Головна",
@@ -184,7 +204,17 @@ public sealed record PrismStrings(
         SleepEndOfEpisode: "У кінці серії",
         WatchStatsTitle: "Статистика перегляду",
         DeleteWatched: "Видалити переглянуті",
-        HideCamRip: "Без CAMRip");
+        HideCamRip: "Без CAMRip",
+        NavTimetable: "Календар",
+        MoodPickerTitle: "Що подивитися?",
+        MoodSpin: "Підібрати",
+        MoodSpinAgain: "Крутити ще",
+        BrowserRemoteHint: "Веб-пульт у браузері",
+        ResumeFromTitle: "Продовжити перегляд?",
+        StartFromBeginning: "З початку",
+        BookmarksPicker: "Списки",
+        PersonCreditsMovies: "Фільми за участю",
+        PersonCreditsTv: "Серіали за участю");
 
     public static readonly PrismStrings En = new(
         NavHome: "Home",
@@ -246,7 +276,17 @@ public sealed record PrismStrings(
         SleepEndOfEpisode: "End of episode",
         WatchStatsTitle: "Watch Statistics",
         DeleteWatched: "Delete watched",
-        HideCamRip: "Hide CAMRip");
+        HideCamRip: "Hide CAMRip",
+        NavTimetable: "Calendar",
+        MoodPickerTitle: "What to watch?",
+        MoodSpin: "Pick for me",
+        MoodSpinAgain: "Spin again",
+        BrowserRemoteHint: "Browser Web Remote",
+        ResumeFromTitle: "Resume watching?",
+        StartFromBeginning: "Start over",
+        BookmarksPicker: "Lists",
+        PersonCreditsMovies: "Movies",
+        PersonCreditsTv: "TV Shows");
 
     public static PrismStrings ForLanguage(string? lang) => lang?.ToLowerInvariant() switch
     {

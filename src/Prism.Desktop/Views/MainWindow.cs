@@ -154,6 +154,7 @@ public sealed class MainWindow : AppWindow
         var navSearch = new NavigationViewItem { Content = s0.NavSearch, Tag = "search", IconSource = new SymbolIconSource { Symbol = Symbol.Find } };
         var navTorrents = new NavigationViewItem { Content = s0.WatchTorrents, Tag = "torrents", IconSource = new SymbolIconSource { Symbol = Symbol.Download } };
         var navBookmarks = new NavigationViewItem { Content = s0.NavBookmarks, Tag = "bookmarks", IconSource = new SymbolIconSource { Symbol = Symbol.Bookmark } };
+        var navTimetable = new NavigationViewItem { Content = s0.NavTimetable, Tag = "timetable", IconSource = new SymbolIconSource { Symbol = Symbol.Calendar } };
         var navDownloads = new NavigationViewItem
         {
             Content = s0.NavDownloads,
@@ -176,6 +177,7 @@ public sealed class MainWindow : AppWindow
             navSearch.Content = cur.NavSearch;
             navTorrents.Content = cur.WatchTorrents;
             navBookmarks.Content = cur.NavBookmarks;
+            navTimetable.Content = cur.NavTimetable;
             navDownloads.Content = cur.NavDownloads;
             navPlugins.Content = Prism.Core.I18n.L10n.T("Плагины", "Плагіни", "Plugins");
             navAccount.Content = cur.NavAccount;
@@ -203,6 +205,7 @@ public sealed class MainWindow : AppWindow
         _nav.MenuItems.Add(navSearch);
         _nav.MenuItems.Add(navTorrents);
         _nav.MenuItems.Add(navBookmarks);
+        _nav.MenuItems.Add(navTimetable);
         _nav.MenuItems.Add(navDownloads);
         _nav.MenuItems.Add(navMyTorrents);
         _nav.MenuItems.Add(navPlugins);
@@ -481,6 +484,9 @@ public sealed class MainWindow : AppWindow
             case "bookmarks":
                 NavigateTo(() => new BookmarksView(_c, _images, OpenDetail), pushBack: false, navTag: "bookmarks");
                 break;
+            case "timetable":
+                NavigateTo(() => new TimetableView(_c, _images, OpenDetailById), pushBack: false, navTag: "timetable");
+                break;
             case "downloads":
                 NavigateTo(() => new DownloadsView(_c, _images, OpenDetailById, OpenPlayer), pushBack: false, navTag: "downloads");
                 break;
@@ -537,7 +543,10 @@ public sealed class MainWindow : AppWindow
                     () => new DownloadsView(_c, _images, OpenDetailById, OpenPlayer),
                     pushBack: true,
                     navTag: "downloads"),
-                onSearchPerson: name => NavigateTo(() => CreateSearchView(name), pushBack: true, navTag: "search")),
+                onSearchPerson: name => NavigateTo(() => CreateSearchView(name), pushBack: true, navTag: "search"),
+                onOpenPerson: personId => NavigateTo(
+                    () => new PersonDetailView(_c, _images, personId, (t, mId) => OpenDetailById(t, mId)),
+                    pushBack: true)),
             pushBack: true);
     }
 

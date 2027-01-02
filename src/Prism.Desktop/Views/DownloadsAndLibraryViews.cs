@@ -904,3 +904,231 @@ public sealed class ExtensionsView : UserControl
         _logsBox.Text = string.Join(Environment.NewLine, _plugins.Logs);
     }
 }
+
+public sealed class TimetableView : UserControl
+{
+    private readonly PrismContainer _container;
+    private readonly AsyncImageService _images;
+    private readonly Action<MediaType, int> _onOpenDetail;
+
+    private readonly StackPanel _listPanel = new() { Spacing = 14 };
+    private readonly ProgressBar _loading = new() { IsIndeterminate = true, Height = 3, IsVisible = false };
+    private readonly TextBlock _statusTxt = new() { Opacity = 0.72, FontSize = 12, IsVisible = false };
+
+    public TimetableView(PrismContainer container, AsyncImageService images, Action<MediaType, int> onOpenDetail)
+    {
+        _container = container;
+        _images = images;
+        _onOpenDetail = onOpenDetail;
+
+        var titleBlock = new TextBlock
+        {
+            Text = Prism.Core.I18n.L10n.Current.NavTimetable,
+            FontSize = 24,
+            FontWeight = FontWeight.Bold,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var refreshBtn = new Button
+        {
+            Content = Prism.Core.I18n.L10n.T("↻ Обновить", "↻ Оновити", "↻ Refresh"),
+            Classes = { "accent" }
+        };
+        refreshBtn.Click += (_, _) => _ = LoadAsync(forceRefresh: true);
+
+        var headerDock = new DockPanel { LastChildFill = false };
+        DockPanel.SetDock(titleBlock, Dock.Left);
+        DockPanel.SetDock(refreshBtn, Dock.Right);
+        headerDock.Children.Add(titleBlock);
+        headerDock.Children.Add(refreshBtn);
+
+        Content = new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Margin = new Thickness(24, 18, 24, 32),
+                Spacing = 12,
+                Children =
+                {
+                    headerDock,
+                    _loading,
+                    _statusTxt,
+                    _listPanel
+                }
+            }
+        };
+
+        _ = LoadAsync(forceRefresh: true);
+    }
+
+    private async Task LoadAsync(bool forceRefresh)
+    {
+        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var tomorrow = DateTime.UtcNow.AddDays(1).ToString("yyyy-MM-dd");
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            _loading.IsVisible = true;
+            _statusTxt.IsVisible = false;
+        });
+
+        // Show cached entries immediately while refreshing from TMDB
+        var cached = await _container.Database.GetUpcomingTimetableAsync(today);
+        if (cached.Count > 0)
+        {
+            RenderEntries(cached, today, tomorrow);
+        }
+
+        if (forceRefresh)
+        {
+            try
+            {
+                await _container.Repository.RefreshTimetableAsync();
+            }
+            catch
+            {
+                // Fall back gracefully to cached entries
+            }
+        }
+
+        var entries = await _container.Database.GetUpcomingTimetableAsync(today);
+        RenderEntries(entries, today, tomorrow);
+        Dispatcher.UIThread.Post(() => _loading.IsVisible = false);
+    }
+
+    private void RenderEntries(IReadOnlyList<TimetableEntry> entries, string today, string tomorrow)
+    {
+        var s = _container.SettingsRepo.CurrentSettings;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _listPanel.Children.Clear();
+            if (entries.Count == 0)
+            {
+                _listPanel.Children.Add(UiFactory.SurfaceCard(new TextBlock
+                {
+                    Text = Prism.Core.I18n.L10n.T(
+                        "Нет предстоящих серий. Добавьте сериалы в «Смотрю», «Запланировано» или «Избранное».",
+                        "Немає майбутніх серій. Додайте серіали до «Дивлюся», «Заплановано» або «Вибране».",
+                        "No upcoming episodes. Add series to Watching, Planned, or Favorites."),
+                    Opacity = 0.72,
+                    TextWrapping = TextWrapping.Wrap
+                }, padding: 16));
+                return;
+            }
+
+            foreach (var group in entries.GroupBy(e => e.AirDate))
+            {
+                var dateLabel = group.Key == today
+                    ? Prism.Core.I18n.L10n.T("Сегодня", "Сьогодні", "Today")
+                    : group.Key == tomorrow
+                        ? Prism.Core.I18n.L10n.T("Завтра", "Завтра", "Tomorrow")
+                        : group.Key;
+
+                var groupHeader = new TextBlock
+                {
+                    Text = dateLabel,
+                    FontSize = 17,
+                    FontWeight = FontWeight.SemiBold,
+                    Margin = new Thickness(0, 4, 0, 2)
+                };
+
+                var cardsStack = new StackPanel { Spacing = 8 };
+                foreach (var entry in group)
+                {
+                    cardsStack.Children.Add(BuildEpisodeCard(entry, s));
+                }
+
+                _listPanel.Children.Add(new StackPanel
+                {
+                    Spacing = 8,
+                    Children = { groupHeader, cardsStack }
+                });
+            }
+        });
+    }
+
+    private Control BuildEpisodeCard(TimetableEntry entry, AppSettings s)
+    {
+        var thumbUrl = TmdbApi.ImageUrl(entry.StillPath ?? entry.PosterPath, "w300", s);
+        var thumbImg = new Image
+        {
+            Width = 144,
+            Height = 81,
+            Stretch = Stretch.UniformToFill
+        };
+        _images.Bind(thumbImg, thumbUrl, 300);
+
+        var thumbFrame = new Border
+        {
+            Width = 144,
+            Height = 81,
+            CornerRadius = new CornerRadius(8),
+            ClipToBounds = true,
+            Background = new SolidColorBrush(Color.Parse("#181B24")),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(36, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            Child = thumbImg
+        };
+        thumbFrame.Classes.Add("card-frame");
+
+        var epCode = $"S{entry.SeasonNumber:00}E{entry.EpisodeNumber:00}";
+        var epLine = string.IsNullOrWhiteSpace(entry.EpisodeName)
+            ? epCode
+            : $"{epCode} • {entry.EpisodeName}";
+
+        var infoStack = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 4,
+            Margin = new Thickness(14, 0, 12, 0),
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = entry.SeriesName,
+                    FontSize = 15,
+                    FontWeight = FontWeight.SemiBold,
+                    TextWrapping = TextWrapping.Wrap
+                },
+                new TextBlock
+                {
+                    Text = epLine,
+                    FontSize = 13,
+                    Opacity = 0.85,
+                    TextWrapping = TextWrapping.Wrap
+                }
+            }
+        };
+
+        var dateBadge = UiFactory.Badge(entry.AirDate, "#28FFFFFF", "#E2E8F0");
+        dateBadge.VerticalAlignment = VerticalAlignment.Center;
+
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto")
+        };
+        Grid.SetColumn(thumbFrame, 0);
+        Grid.SetColumn(infoStack, 1);
+        Grid.SetColumn(dateBadge, 2);
+        row.Children.Add(thumbFrame);
+        row.Children.Add(infoStack);
+        row.Children.Add(dateBadge);
+
+        var card = UiFactory.SurfaceCard(row, cornerRadius: 12, padding: 10);
+        var e = entry;
+        var btn = new Button
+        {
+            Content = card,
+            Padding = new Thickness(0),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+        };
+        btn.Classes.Add("accent-card");
+        btn.Click += (_, _) => _onOpenDetail(MediaType.Tv, e.CardId);
+        return btn;
+    }
+}
+

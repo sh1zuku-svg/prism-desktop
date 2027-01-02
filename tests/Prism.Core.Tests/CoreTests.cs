@@ -261,4 +261,118 @@ public class CoreTests
             Prism.Core.I18n.L10n.SetLanguage(prev);
         }
     }
+
+    [Fact]
+    public void MoodPickerService_BuildDiscoverFilter_MapsPresetsTargetsEraAndRating()
+    {
+        var animeAny = MoodPickerService.BuildDiscoverFilter(MoodPreset.Anime, MoodMediaTarget.Any, 7.5, MoodEra.Modern, 1);
+        Assert.Equal("anime", animeAny.Category);
+        Assert.Equal("ja", animeAny.Language);
+        Assert.Contains(16, animeAny.GenreIds);
+        Assert.Equal(7.5, animeAny.RatingFrom);
+        Assert.Equal("2010", animeAny.YearFrom);
+        Assert.False(string.IsNullOrWhiteSpace(animeAny.YearTo));
+
+        var animeMovie = MoodPickerService.BuildDiscoverFilter(MoodPreset.Anime, MoodMediaTarget.Movie, 0, MoodEra.Classic, 1);
+        Assert.Equal("multmovie", animeMovie.Category);
+        Assert.Equal("ja", animeMovie.Language);
+        Assert.Contains(16, animeMovie.GenreIds);
+        Assert.Null(animeMovie.RatingFrom);
+        Assert.Equal("", animeMovie.YearFrom);
+        Assert.Equal("2009", animeMovie.YearTo);
+
+        var scifiTv = MoodPickerService.BuildDiscoverFilter(MoodPreset.SciFi, MoodMediaTarget.Tv, 8.0, MoodEra.Fresh, 2);
+        Assert.Equal("tv", scifiTv.Category);
+        Assert.Contains(10765, scifiTv.GenreIds);
+        Assert.Equal(8.0, scifiTv.RatingFrom);
+        Assert.False(string.IsNullOrWhiteSpace(scifiTv.YearFrom));
+        Assert.Equal("", scifiTv.YearTo);
+
+        var actionMovie = MoodPickerService.BuildDiscoverFilter(MoodPreset.Adrenaline, MoodMediaTarget.Movie, 6.0, MoodEra.Any, 1);
+        Assert.Equal("movie", actionMovie.Category);
+        Assert.Contains(28, actionMovie.GenreIds);
+        Assert.Equal(6.0, actionMovie.RatingFrom);
+        Assert.Equal("", actionMovie.YearFrom);
+        Assert.Equal("", actionMovie.YearTo);
+    }
+
+    [Fact]
+    public void MoodPickerService_GetPresetLabel_ReturnsNonBlankForAllLanguages()
+    {
+        var prev = Prism.Core.I18n.L10n.CurrentLanguage;
+        try
+        {
+            foreach (var lang in new[] { "ru", "uk", "en" })
+            {
+                Prism.Core.I18n.L10n.SetLanguage(lang);
+                foreach (var preset in Enum.GetValues<MoodPreset>())
+                {
+                    Assert.False(string.IsNullOrWhiteSpace(MoodPickerService.GetPresetLabel(preset)));
+                }
+            }
+        }
+        finally
+        {
+            Prism.Core.I18n.L10n.SetLanguage(prev);
+        }
+    }
+
+    [Fact]
+    public async Task MoodPickerService_PickRandomFromWatchlistAsync_RespectsTargetAndExclusions()
+    {
+        var tempDb = Path.Combine(Path.GetTempPath(), $"prism_mood_test_{Guid.NewGuid():N}.db");
+        try
+        {
+            using var db = new PrismDatabase(tempDb);
+            await db.UpsertBookmarkAsync(new BookmarkEntry { CardId = 1, BookmarkType = BookmarkTypes.WatchLater, MediaType = MediaType.Movie, Title = "Later Movie" });
+            await db.UpsertBookmarkAsync(new BookmarkEntry { CardId = 2, BookmarkType = BookmarkTypes.Viewed, MediaType = MediaType.Tv, Title = "Look TV" });
+            await db.UpsertBookmarkAsync(new BookmarkEntry { CardId = 3, BookmarkType = BookmarkTypes.Scheduled, MediaType = MediaType.Movie, Title = "Scheduled Movie" });
+            await db.UpsertBookmarkAsync(new BookmarkEntry { CardId = 4, BookmarkType = BookmarkTypes.Favorite, MediaType = MediaType.Movie, Title = "Favorite Only" });
+
+            var tvPick = await MoodPickerService.PickRandomFromWatchlistAsync(db, MoodMediaTarget.Tv);
+            Assert.NotNull(tvPick);
+            Assert.Equal(2, tvPick!.Id);
+            Assert.Equal(MediaType.Tv, tvPick.MediaType);
+
+            var excludedMovie = await MoodPickerService.PickRandomFromWatchlistAsync(
+                db,
+                MoodMediaTarget.Movie,
+                new HashSet<int> { 1 });
+            Assert.NotNull(excludedMovie);
+            Assert.Equal(3, excludedMovie!.Id);
+
+            var noneLeft = await MoodPickerService.PickRandomFromWatchlistAsync(
+                db,
+                MoodMediaTarget.Movie,
+                new HashSet<int> { 1, 3 });
+            Assert.Null(noneLeft);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                var p = tempDb + suffix;
+                try { if (File.Exists(p)) File.Delete(p); } catch { }
+            }
+        }
+    }
+
+    [Fact]
+    public void Wave1PrismStrings_AllThreeLanguagesHaveNonBlankValues()
+    {
+        foreach (var s in new[] { Prism.Core.I18n.PrismStrings.Ru, Prism.Core.I18n.PrismStrings.Uk, Prism.Core.I18n.PrismStrings.En })
+        {
+            Assert.False(string.IsNullOrWhiteSpace(s.NavTimetable));
+            Assert.False(string.IsNullOrWhiteSpace(s.MoodPickerTitle));
+            Assert.False(string.IsNullOrWhiteSpace(s.MoodSpin));
+            Assert.False(string.IsNullOrWhiteSpace(s.MoodSpinAgain));
+            Assert.False(string.IsNullOrWhiteSpace(s.BrowserRemoteHint));
+            Assert.False(string.IsNullOrWhiteSpace(s.ResumeFromTitle));
+            Assert.False(string.IsNullOrWhiteSpace(s.StartFromBeginning));
+            Assert.False(string.IsNullOrWhiteSpace(s.BookmarksPicker));
+            Assert.False(string.IsNullOrWhiteSpace(s.PersonCreditsMovies));
+            Assert.False(string.IsNullOrWhiteSpace(s.PersonCreditsTv));
+        }
+    }
 }

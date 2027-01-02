@@ -25,6 +25,7 @@ public sealed class DetailView : UserControl
     private readonly Action<string, string, PlaybackQueueContext> _onPlay;
     private readonly Action _onOpenDownloads;
     private readonly Action<string>? _onSearchPerson;
+    private readonly Action<int>? _onOpenPerson;
 
     private readonly StackPanel _body = new() { Spacing = 18, Margin = new Thickness(24, 10, 24, 36) };
     private readonly ProgressBar _loading = new() { IsIndeterminate = true, Height = 4 };
@@ -49,7 +50,8 @@ public sealed class DetailView : UserControl
         Action<MediaItem> onOpenTorrents,
         Action<string, string, PlaybackQueueContext> onPlay,
         Action onOpenDownloads,
-        Action<string>? onSearchPerson = null)
+        Action<string>? onSearchPerson = null,
+        Action<int>? onOpenPerson = null)
     {
         _container = container;
         _images = images;
@@ -62,6 +64,7 @@ public sealed class DetailView : UserControl
         _onPlay = onPlay;
         _onOpenDownloads = onOpenDownloads;
         _onSearchPerson = onSearchPerson;
+        _onOpenPerson = onOpenPerson;
 
         var backBtn = new Button { Content = $"← {Prism.Core.I18n.L10n.Current.Back}", Margin = new Thickness(24, 12, 0, 0) };
         backBtn.Click += (_, _) => _onBack();
@@ -286,7 +289,8 @@ public sealed class DetailView : UserControl
                 Content = activeBookmarks.Any(b => b != BookmarkTypes.History)
                     ? Prism.Core.I18n.L10n.T("В закладках ✓", "У закладках ✓", "Bookmarked ✓")
                     : str.Bookmarks,
-                Padding = new Thickness(14, 8)
+                Padding = new Thickness(14, 8),
+                Margin = new Thickness(0, 0, 2, 8)
             };
             bmBtn.Click += async (_, _) =>
             {
@@ -294,13 +298,38 @@ public sealed class DetailView : UserControl
                 await RenderAsync();
             };
 
+            var bmPickerFlyout = new MenuFlyout();
+            foreach (var (bmKey, bmLabel) in BookmarkTypes.UserCategories)
+            {
+                var isActive = activeBookmarks.Contains(bmKey);
+                var mi = new MenuItem
+                {
+                    Header = isActive ? $"✓  {bmLabel}" : $"     {bmLabel}"
+                };
+                var key = bmKey;
+                mi.Click += async (_, _) =>
+                {
+                    await _container.Repository.ToggleBookmarkAsync(d.Item, key);
+                    await RenderAsync();
+                };
+                bmPickerFlyout.Items.Add(mi);
+            }
+            var bmPickerBtn = new Button
+            {
+                Content = $"▾ {str.BookmarksPicker}",
+                Padding = new Thickness(11, 8),
+                Margin = new Thickness(0, 0, 8, 8),
+                Flyout = bmPickerFlyout
+            };
+            ToolTip.SetTip(bmPickerBtn, str.BookmarksPicker);
+
             var actionsRow = new WrapPanel { Orientation = Orientation.Horizontal };
             torrBtn.Margin = new Thickness(0, 0, 8, 8);
             dlBtn.Margin = new Thickness(0, 0, 8, 8);
-            bmBtn.Margin = new Thickness(0, 0, 8, 8);
             actionsRow.Children.Add(torrBtn);
             actionsRow.Children.Add(dlBtn);
             actionsRow.Children.Add(bmBtn);
+            actionsRow.Children.Add(bmPickerBtn);
 
             if (d.Trailers.Count > 0)
             {
@@ -544,8 +573,15 @@ public sealed class DetailView : UserControl
                         Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
                     };
                     actorBtn.Classes.Add("accent-card");
+                    var actorId = actor.Id;
                     var actorName = actor.Name;
-                    actorBtn.Click += (_, _) => _onSearchPerson?.Invoke(actorName);
+                    actorBtn.Click += (_, _) =>
+                    {
+                        if (_onOpenPerson is not null && actorId > 0)
+                            _onOpenPerson(actorId);
+                        else
+                            _onSearchPerson?.Invoke(actorName);
+                    };
                     castRow.Children.Add(actorBtn);
                 }
 
@@ -741,6 +777,165 @@ public sealed class DetailView : UserControl
                 _plugins.TriggerAction(act.Id);
             },
             onQueued: () => _ = RenderAsync());
+    }
+}
+
+public sealed class PersonDetailView : UserControl
+{
+    private readonly PrismContainer _container;
+    private readonly AsyncImageService _images;
+    private readonly int _personId;
+    private readonly Action<MediaType, int> _onOpenDetail;
+
+    private readonly ProgressBar _loading = new() { IsIndeterminate = true, Height = 4 };
+    private readonly StackPanel _body = new() { Spacing = 20, Margin = new Thickness(24, 14, 24, 36) };
+
+    public PersonDetailView(
+        PrismContainer container,
+        AsyncImageService images,
+        int personId,
+        Action<MediaType, int> onOpenDetail)
+    {
+        _container = container;
+        _images = images;
+        _personId = personId;
+        _onOpenDetail = onOpenDetail;
+
+        Content = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = new StackPanel
+            {
+                Spacing = 6,
+                Children = { _loading, _body }
+            }
+        };
+
+        _ = LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading.IsVisible = true;
+        var person = await _container.Tmdb.LoadPersonDetailAsync(_personId);
+        var s = _container.SettingsRepo.CurrentSettings;
+        var str = Prism.Core.I18n.L10n.Current;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            _body.Children.Clear();
+            _loading.IsVisible = false;
+
+            if (person is null)
+            {
+                _body.Children.Add(new TextBlock
+                {
+                    Text = Prism.Core.I18n.L10n.T("Не удалось загрузить информацию о персоне.", "Не вдалося завантажити інформацію про персону.", "Failed to load person details."),
+                    Opacity = 0.8
+                });
+                return;
+            }
+
+            var portrait = new Image
+            {
+                Width = 176,
+                Height = 176,
+                Stretch = Stretch.UniformToFill
+            };
+            if (!string.IsNullOrWhiteSpace(person.ProfilePath))
+                _images.Bind(portrait, TmdbApi.ImageUrl(person.ProfilePath, "w342", s), 360);
+
+            var portraitFrame = new Border
+            {
+                Width = 176,
+                Height = 176,
+                CornerRadius = new CornerRadius(88),
+                ClipToBounds = true,
+                VerticalAlignment = VerticalAlignment.Top,
+                Background = new SolidColorBrush(Color.Parse("#181B24")),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(75, 255, 255, 255)),
+                BorderThickness = new Thickness(1.5),
+                BoxShadow = new BoxShadows(new BoxShadow { Blur = 20, OffsetY = 6, Color = Color.FromArgb(140, 0, 0, 0) }),
+                Child = portrait
+            };
+
+            var metaWrap = new WrapPanel { Orientation = Orientation.Horizontal };
+            void AddPill(string text, string bgHex, string fgHex = "#FFFFFF")
+            {
+                var pill = UiFactory.Badge(text, bgHex, fgHex);
+                pill.Margin = new Thickness(0, 0, 8, 6);
+                metaWrap.Children.Add(pill);
+            }
+
+            if (!string.IsNullOrWhiteSpace(person.KnownForDepartment))
+                AddPill(person.KnownForDepartment, "#2EF5B841", "#F5B841");
+            if (!string.IsNullOrWhiteSpace(person.Birthday))
+                AddPill($"🎂 {person.Birthday}", "#28FFFFFF", "#F1F5F9");
+            if (!string.IsNullOrWhiteSpace(person.PlaceOfBirth))
+                AddPill($"📍 {person.PlaceOfBirth}", "#24FFFFFF", "#E2E8F0");
+
+            var infoCol = new StackPanel
+            {
+                Spacing = 10,
+                Margin = new Thickness(24, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Top,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = person.Name,
+                        FontSize = 28,
+                        FontWeight = FontWeight.Bold,
+                        Foreground = Brushes.White,
+                        TextWrapping = TextWrapping.Wrap
+                    },
+                    metaWrap,
+                    new TextBlock
+                    {
+                        Text = person.Biography,
+                        FontSize = 13.5,
+                        LineHeight = 20,
+                        Opacity = 0.9,
+                        Foreground = Brushes.White,
+                        TextWrapping = TextWrapping.Wrap,
+                        MaxWidth = 860,
+                        IsVisible = !string.IsNullOrWhiteSpace(person.Biography)
+                    }
+                }
+            };
+
+            var headerGrid = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+                VerticalAlignment = VerticalAlignment.Top
+            };
+            Grid.SetColumn(portraitFrame, 0);
+            Grid.SetColumn(infoCol, 1);
+            headerGrid.Children.Add(portraitFrame);
+            headerGrid.Children.Add(infoCol);
+
+            _body.Children.Add(UiFactory.SurfaceCard(headerGrid, cornerRadius: 14, padding: 22));
+
+            if (person.MovieCredits is { Count: > 0 } movies)
+            {
+                _body.Children.Add(UiFactory.BuildCarousel(
+                    str.PersonCreditsMovies,
+                    movies,
+                    s,
+                    _images,
+                    item => _onOpenDetail(item.MediaType, item.Id)));
+            }
+
+            if (person.TvCredits is { Count: > 0 } tvShows)
+            {
+                _body.Children.Add(UiFactory.BuildCarousel(
+                    str.PersonCreditsTv,
+                    tvShows,
+                    s,
+                    _images,
+                    item => _onOpenDetail(item.MediaType, item.Id)));
+            }
+        });
     }
 }
 

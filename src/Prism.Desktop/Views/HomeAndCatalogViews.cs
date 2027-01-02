@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using FluentAvalonia.UI.Controls;
 using Prism.Core.Models;
 using Prism.Core.Services;
 using Prism.Desktop.Integrations;
@@ -25,6 +26,7 @@ public sealed class HomeView : UserControl
     private readonly StackPanel _rowsPanel = new() { Spacing = 22, Margin = new Thickness(24, 14, 24, 36) };
     private readonly ProgressBar _loadingBar = new() { IsIndeterminate = true, Height = 3, Margin = new Thickness(24, 8, 24, 0) };
     private readonly Border _heroHost = new();
+    private readonly Border _moodBarHost = new();
     private readonly Action _pluginChangedHandler;
 
     private IReadOnlyList<ContentRow> _coreRows = Array.Empty<ContentRow>();
@@ -48,10 +50,12 @@ public sealed class HomeView : UserControl
         _onQuickDownload = onQuickDownload;
         _onHeroTorrents = onHeroTorrents;
 
+        BuildMoodActionBar();
+
         var contentStack = new StackPanel
         {
             Spacing = 12,
-            Children = { _loadingBar, _heroHost, _rowsPanel }
+            Children = { _loadingBar, _heroHost, _moodBarHost, _rowsPanel }
         };
         Content = new ScrollViewer
         {
@@ -64,6 +68,378 @@ public sealed class HomeView : UserControl
         DetachedFromVisualTree += (_, _) => _plugins.StateChanged -= _pluginChangedHandler;
 
         _ = LoadAsync();
+    }
+
+    private void BuildMoodActionBar()
+    {
+        var moodBtn = new Button
+        {
+            Content = $"🎲  {Prism.Core.I18n.L10n.Current.MoodPickerTitle}",
+            Classes = { "accent" },
+            Padding = new Thickness(16, 8),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        moodBtn.Click += (_, _) => _ = ShowMoodPickerAsync();
+
+        var leftText = new StackPanel
+        {
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = Prism.Core.I18n.L10n.Current.MoodPickerTitle,
+                    FontSize = 15,
+                    FontWeight = FontWeight.SemiBold
+                },
+                new TextBlock
+                {
+                    Text = Prism.Core.I18n.L10n.T(
+                        "Подберём случайный фильм или сериал по настроению, рейтингу и источнику",
+                        "Підберемо випадковий фільм або серіал за настроєм, рейтингом та джерелом",
+                        "Let us pick a movie or series by mood, rating, and source"),
+                    FontSize = 12,
+                    Opacity = 0.72,
+                    TextWrapping = TextWrapping.Wrap
+                }
+            }
+        };
+
+        var barDock = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(moodBtn, Dock.Right);
+        barDock.Children.Add(moodBtn);
+        barDock.Children.Add(leftText);
+
+        _moodBarHost.Margin = new Thickness(24, 2, 24, 0);
+        _moodBarHost.Child = UiFactory.SurfaceCard(barDock, cornerRadius: 12, padding: 14);
+    }
+
+    private async Task ShowMoodPickerAsync()
+    {
+        var owner = TopLevel.GetTopLevel(this);
+        var str = Prism.Core.I18n.L10n.Current;
+        var selectedPreset = MoodPreset.Adrenaline;
+        var selectedTarget = MoodMediaTarget.Any;
+        double selectedMinRating = 0;
+        var useBookmarks = false;
+        var seenIds = new HashSet<int>();
+        MediaItem? picked = null;
+        var isSpinning = false;
+
+        var presetsWrap = new WrapPanel { Orientation = Orientation.Horizontal };
+        var typeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var ratingRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var sourceRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var resultHost = new Border();
+
+        var spinBtn = new Button
+        {
+            Content = $"🎲  {str.MoodSpin}",
+            Classes = { "accent" },
+            Padding = new Thickness(16, 8)
+        };
+        var openBtn = new Button
+        {
+            Content = Prism.Core.I18n.L10n.T("Открыть", "Відкрити", "Open"),
+            Padding = new Thickness(16, 8),
+            IsVisible = false
+        };
+
+        var dialog = new ContentDialog
+        {
+            Title = $"🎲  {str.MoodPickerTitle}",
+            CloseButtonText = str.Close
+        };
+
+        void RenderControls()
+        {
+            presetsWrap.Children.Clear();
+            foreach (var preset in Enum.GetValues<MoodPreset>())
+            {
+                var p = preset;
+                var btn = new Button
+                {
+                    Content = MoodPickerService.GetPresetLabel(p),
+                    Margin = new Thickness(0, 0, 6, 6),
+                    Classes = { "pill-tab" },
+                    IsEnabled = !useBookmarks
+                };
+                if (!useBookmarks && selectedPreset == p) btn.Classes.Add("accent");
+                btn.Click += (_, _) =>
+                {
+                    selectedPreset = p;
+                    RenderControls();
+                };
+                presetsWrap.Children.Add(btn);
+            }
+
+            typeRow.Children.Clear();
+            var types = new[]
+            {
+                (MoodMediaTarget.Any, Prism.Core.I18n.L10n.T("Любое", "Будь-яке", "Any")),
+                (MoodMediaTarget.Movie, Prism.Core.I18n.L10n.T("Фильмы", "Фільми", "Movies")),
+                (MoodMediaTarget.Tv, Prism.Core.I18n.L10n.T("Сериалы", "Серіали", "Series"))
+            };
+            foreach (var (target, label) in types)
+            {
+                var t = target;
+                var btn = new Button { Content = label, Classes = { "pill-tab" } };
+                if (selectedTarget == t) btn.Classes.Add("accent");
+                btn.Click += (_, _) =>
+                {
+                    selectedTarget = t;
+                    RenderControls();
+                };
+                typeRow.Children.Add(btn);
+            }
+
+            ratingRow.Children.Clear();
+            var ratings = new[]
+            {
+                (0.0, Prism.Core.I18n.L10n.T("Все", "Усі", "All")),
+                (7.0, "7.0+"),
+                (7.5, "7.5+"),
+                (8.0, "8.0+")
+            };
+            foreach (var (val, label) in ratings)
+            {
+                var r = val;
+                var btn = new Button
+                {
+                    Content = label,
+                    Classes = { "pill-tab" },
+                    IsEnabled = !useBookmarks
+                };
+                if (!useBookmarks && Math.Abs(selectedMinRating - r) < 0.01) btn.Classes.Add("accent");
+                btn.Click += (_, _) =>
+                {
+                    selectedMinRating = r;
+                    RenderControls();
+                };
+                ratingRow.Children.Add(btn);
+            }
+
+            sourceRow.Children.Clear();
+            var sources = new[]
+            {
+                (false, "TMDB"),
+                (true, Prism.Core.I18n.L10n.T("Закладки", "Закладки", "Bookmarks"))
+            };
+            foreach (var (isBm, label) in sources)
+            {
+                var bm = isBm;
+                var btn = new Button { Content = label, Classes = { "pill-tab" } };
+                if (useBookmarks == bm) btn.Classes.Add("accent");
+                btn.Click += (_, _) =>
+                {
+                    useBookmarks = bm;
+                    RenderControls();
+                };
+                sourceRow.Children.Add(btn);
+            }
+        }
+
+        void RenderResult(MediaItem? item, string? message = null)
+        {
+            if (!string.IsNullOrWhiteSpace(message))
+            {
+                resultHost.Child = UiFactory.SurfaceCard(new TextBlock
+                {
+                    Text = message,
+                    Opacity = 0.78,
+                    TextWrapping = TextWrapping.Wrap
+                }, padding: 14);
+                openBtn.IsVisible = false;
+                return;
+            }
+
+            if (item is null)
+            {
+                resultHost.Child = null;
+                openBtn.IsVisible = false;
+                return;
+            }
+
+            var settings = _container.SettingsRepo.CurrentSettings;
+            var posterUrl = TmdbApi.ImageUrl(item.PosterPath, settings.PosterSize, settings);
+            var posterImg = new Image
+            {
+                Width = 104,
+                Height = 156,
+                Stretch = Stretch.UniformToFill
+            };
+            _images.Bind(posterImg, posterUrl, 240);
+
+            var posterFrame = new Border
+            {
+                Width = 104,
+                Height = 156,
+                CornerRadius = new CornerRadius(8),
+                ClipToBounds = true,
+                Background = new SolidColorBrush(Color.Parse("#181B24")),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Child = posterImg
+            };
+
+            var badges = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                Children =
+                {
+                    UiFactory.Badge(
+                        item.MediaType == MediaType.Tv
+                            ? Prism.Core.I18n.L10n.T("СЕРИАЛ", "СЕРІАЛ", "SERIES")
+                            : Prism.Core.I18n.L10n.T("ФИЛЬМ", "ФІЛЬМ", "MOVIE"),
+                        "#33FFFFFF",
+                        "#FFFFFF")
+                }
+            };
+            if (item.VoteAverage > 0.1)
+                badges.Children.Add(UiFactory.Badge($"★ {item.VoteAverage:0.0}", "#D911131A", "#F5B841"));
+            if (!string.IsNullOrWhiteSpace(item.Year))
+                badges.Children.Add(UiFactory.Badge(item.Year, "#28FFFFFF", "#E2E8F0"));
+
+            var details = new StackPanel
+            {
+                Spacing = 6,
+                Margin = new Thickness(14, 0, 0, 0),
+                Children =
+                {
+                    badges,
+                    new TextBlock
+                    {
+                        Text = item.Title,
+                        FontSize = 17,
+                        FontWeight = FontWeight.Bold,
+                        TextWrapping = TextWrapping.Wrap
+                    },
+                    new TextBlock
+                    {
+                        Text = string.IsNullOrWhiteSpace(item.Overview)
+                            ? Prism.Core.I18n.L10n.T("Описание отсутствует.", "Опис відсутній.", "No overview available.")
+                            : item.Overview,
+                        FontSize = 12,
+                        Opacity = 0.82,
+                        MaxLines = 4,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        TextWrapping = TextWrapping.Wrap
+                    }
+                }
+            };
+
+            var cardGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+            Grid.SetColumn(posterFrame, 0);
+            Grid.SetColumn(details, 1);
+            cardGrid.Children.Add(posterFrame);
+            cardGrid.Children.Add(details);
+
+            resultHost.Child = UiFactory.SurfaceCard(cardGrid, cornerRadius: 12, padding: 12);
+            openBtn.IsVisible = true;
+        }
+
+        async Task SpinAsync()
+        {
+            if (isSpinning) return;
+            isSpinning = true;
+            spinBtn.IsEnabled = false;
+            RenderResult(null, Prism.Core.I18n.L10n.T("Подбираем вариант...", "Підбираємо варіант...", "Picking something for you..."));
+
+            try
+            {
+                MediaItem? next = useBookmarks
+                    ? await MoodPickerService.PickRandomFromWatchlistAsync(_container.Database, selectedTarget, seenIds)
+                    : await MoodPickerService.PickRandomFromTmdbAsync(_container.Tmdb, selectedPreset, selectedTarget, selectedMinRating, MoodEra.Any, seenIds);
+
+                if (next is null && seenIds.Count > 0)
+                {
+                    seenIds.Clear();
+                    next = useBookmarks
+                        ? await MoodPickerService.PickRandomFromWatchlistAsync(_container.Database, selectedTarget)
+                        : await MoodPickerService.PickRandomFromTmdbAsync(_container.Tmdb, selectedPreset, selectedTarget, selectedMinRating, MoodEra.Any);
+                }
+
+                picked = next;
+                if (picked is not null)
+                {
+                    seenIds.Add(picked.Id);
+                    spinBtn.Content = $"🎲  {str.MoodSpinAgain}";
+                    RenderResult(picked);
+                }
+                else
+                {
+                    RenderResult(null, Prism.Core.I18n.L10n.T(
+                        "Ничего не найдено по заданным критериям. Попробуйте смягчить фильтры.",
+                        "Нічого не знайдено за заданими критеріями. Спробуйте змінити фільтри.",
+                        "Nothing matched your filters. Try adjusting them."));
+                }
+            }
+            catch
+            {
+                RenderResult(null, Prism.Core.I18n.L10n.T(
+                    "Не удалось загрузить подборку. Проверьте подключение.",
+                    "Не вдалося завантажити добірку. Перевірте підключення.",
+                    "Failed to load recommendation. Check your connection."));
+            }
+            finally
+            {
+                isSpinning = false;
+                spinBtn.IsEnabled = true;
+            }
+        }
+
+        spinBtn.Click += (_, _) => _ = SpinAsync();
+        openBtn.Click += (_, _) =>
+        {
+            if (picked is null) return;
+            var item = picked;
+            dialog.Hide();
+            _onOpenDetail(item);
+        };
+
+        RenderControls();
+
+        TextBlock SectionLabel(string text) => new()
+        {
+            Text = text,
+            FontSize = 12,
+            FontWeight = FontWeight.SemiBold,
+            Opacity = 0.72
+        };
+
+        var dialogContent = new ScrollViewer
+        {
+            MaxHeight = 560,
+            Content = new StackPanel
+            {
+                Width = 540,
+                Spacing = 10,
+                Children =
+                {
+                    SectionLabel(Prism.Core.I18n.L10n.T("Настроение", "Настрій", "Mood")),
+                    presetsWrap,
+                    SectionLabel(Prism.Core.I18n.L10n.T("Тип", "Тип", "Type")),
+                    typeRow,
+                    SectionLabel(Prism.Core.I18n.L10n.T("Минимальный рейтинг", "Мінімальний рейтинг", "Minimum rating")),
+                    ratingRow,
+                    SectionLabel(Prism.Core.I18n.L10n.T("Источник", "Джерело", "Source")),
+                    sourceRow,
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 10,
+                        Margin = new Thickness(0, 4, 0, 2),
+                        Children = { spinBtn, openBtn }
+                    },
+                    resultHost
+                }
+            }
+        };
+
+        dialog.Content = dialogContent;
+        await dialog.ShowAsync(owner);
     }
 
     public async Task LoadAsync()
