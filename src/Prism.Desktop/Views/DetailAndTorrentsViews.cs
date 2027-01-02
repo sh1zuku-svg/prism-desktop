@@ -27,7 +27,7 @@ public sealed class DetailView : UserControl
     private readonly Action<string>? _onSearchPerson;
     private readonly Action<int>? _onOpenPerson;
 
-    private readonly StackPanel _body = new() { Spacing = 18, Margin = new Thickness(24, 10, 24, 36) };
+    private readonly StackPanel _body = new() { Spacing = 18, Margin = new Thickness(0, 0, 0, 36) };
     private readonly ProgressBar _loading = new() { IsIndeterminate = true, Height = 4 };
     private MediaDetail? _detail;
     private int _selectedSeason = 1;
@@ -66,16 +66,30 @@ public sealed class DetailView : UserControl
         _onSearchPerson = onSearchPerson;
         _onOpenPerson = onOpenPerson;
 
-        var backBtn = new Button { Content = $"← {Prism.Core.I18n.L10n.Current.Back}", Margin = new Thickness(24, 12, 0, 0) };
+        var backBtn = new Button
+        {
+            Content = UiFactory.IconButtonContent(UiFactory.Icons.Back, Prism.Core.I18n.L10n.Current.Back, 14, 6),
+            Margin = new Thickness(24, 14, 0, 0),
+            Padding = new Thickness(12, 6),
+            CornerRadius = new CornerRadius(10),
+            Background = new SolidColorBrush(Color.Parse("#B80B0C10")),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(50, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            ZIndex = 10
+        };
         backBtn.Click += (_, _) => _onBack();
+
+        _loading.VerticalAlignment = VerticalAlignment.Top;
+        _loading.ZIndex = 11;
 
         Content = new ScrollViewer
         {
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Content = new StackPanel
+            Content = new Grid
             {
-                Spacing = 6,
-                Children = { backBtn, _loading, _body }
+                Children = { _body, _loading, backBtn }
             }
         };
 
@@ -123,7 +137,11 @@ public sealed class DetailView : UserControl
             Dispatcher.UIThread.Post(() =>
             {
                 _body.Children.Clear();
-                _body.Children.Add(new TextBlock { Text = Prism.Core.I18n.L10n.T("Не удалось загрузить информацию о карточке.", "Не вдалося завантажити інформацію про картку.", "Failed to load media details.") });
+                _body.Children.Add(new TextBlock
+                {
+                    Text = Prism.Core.I18n.L10n.T("Не удалось загрузить информацию о карточке.", "Не вдалося завантажити інформацію про картку.", "Failed to load media details."),
+                    Margin = new Thickness(24, 64, 24, 0)
+                });
             });
         }
         Dispatcher.UIThread.Post(() => _loading.IsVisible = false);
@@ -198,7 +216,7 @@ public sealed class DetailView : UserControl
         {
             _body.Children.Clear();
 
-            // Header section: Top-aligned Poster beside Title + Compact Backdrop
+            // Header section: Top-aligned Poster beside Title + Seamless Full-Bleed Backdrop
             var poster = new Image
             {
                 Width = 188,
@@ -274,21 +292,33 @@ public sealed class DetailView : UserControl
             }
 
             var str = Prism.Core.I18n.L10n.Current;
-            var torrBtn = new Button { Content = $"▶  {str.WatchTorrents}", Classes = { "accent" }, Padding = new Thickness(16, 8) };
+            var torrBtn = new Button
+            {
+                Content = UiFactory.IconButtonContent(UiFactory.Icons.Play, str.WatchTorrents, 14, 7),
+                Classes = { "accent" },
+                Padding = new Thickness(16, 8)
+            };
             torrBtn.Click += (_, _) =>
             {
                 _ = _container.Repository.AddToHistoryAsync(d.Item);
                 _onOpenTorrents(d.Item);
             };
 
-            var dlBtn = new Button { Content = $"⬇  {str.DownloadSelected}", Padding = new Thickness(14, 8) };
+            var dlBtn = new Button
+            {
+                Content = UiFactory.IconButtonContent(UiFactory.Icons.Download, str.DownloadSelected, 14, 7),
+                Padding = new Thickness(14, 8)
+            };
             dlBtn.Click += async (_, _) => await OpenSourcePickerAsync(pluginActions, d.Item.MediaType == MediaType.Tv ? _selectedSeason : null, null);
 
+            var hasUserBookmark = activeBookmarks.Any(b => b != BookmarkTypes.History);
             var bmBtn = new Button
             {
-                Content = activeBookmarks.Any(b => b != BookmarkTypes.History)
-                    ? Prism.Core.I18n.L10n.T("В закладках ✓", "У закладках ✓", "Bookmarked ✓")
-                    : str.Bookmarks,
+                Content = UiFactory.IconButtonContent(
+                    hasUserBookmark ? UiFactory.Icons.Check : UiFactory.Icons.Bookmark,
+                    hasUserBookmark ? Prism.Core.I18n.L10n.T("В закладках", "У закладках", "Bookmarked") : str.Bookmarks,
+                    14,
+                    7),
                 Padding = new Thickness(14, 8),
                 Margin = new Thickness(0, 0, 2, 8)
             };
@@ -334,7 +364,12 @@ public sealed class DetailView : UserControl
             if (d.Trailers.Count > 0)
             {
                 var trName = d.Trailers[0].Name.Length > 34 ? d.Trailers[0].Name[..33] + "…" : d.Trailers[0].Name;
-                var trBtn = new Button { Content = $"🎬  {str.Trailers} ({trName})", Margin = new Thickness(0, 0, 8, 8), Padding = new Thickness(14, 8) };
+                var trBtn = new Button
+                {
+                    Content = UiFactory.IconButtonContent(UiFactory.Icons.Movie, $"{str.Trailers} ({trName})", 14, 7),
+                    Margin = new Thickness(0, 0, 8, 8),
+                    Padding = new Thickness(14, 8)
+                };
                 trBtn.Click += (_, _) =>
                 {
                     var yt = $"https://www.youtube.com/watch?v={d.Trailers[0].Key}";
@@ -345,7 +380,12 @@ public sealed class DetailView : UserControl
 
             foreach (var act in pluginActions)
             {
-                var pBtn = new Button { Content = $"🔌 {act.Title}", Margin = new Thickness(0, 0, 8, 8), Padding = new Thickness(12, 8) };
+                var pBtn = new Button
+                {
+                    Content = UiFactory.IconButtonContent(UiFactory.Icons.External, act.Title, 14, 7),
+                    Margin = new Thickness(0, 0, 8, 8),
+                    Padding = new Thickness(12, 8)
+                };
                 var aid = act.Id;
                 pBtn.Click += (_, _) => _plugins.TriggerAction(aid);
                 actionsRow.Children.Add(pBtn);
@@ -354,7 +394,7 @@ public sealed class DetailView : UserControl
             var rightCol = new StackPanel
             {
                 Spacing = 9,
-                Margin = new Thickness(22, 0, 0, 0),
+                Margin = new Thickness(24, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Top,
                 Children =
                 {
@@ -392,7 +432,11 @@ public sealed class DetailView : UserControl
             {
                 var playOfflineBtn = new Button
                 {
-                    Content = Prism.Core.I18n.L10n.T("▶ Смотреть офлайн (скачано)", "▶ Дивитися офлайн (завантажено)", "▶ Watch offline (downloaded)"),
+                    Content = UiFactory.IconButtonContent(
+                        UiFactory.Icons.Play,
+                        Prism.Core.I18n.L10n.T("Смотреть офлайн (скачано)", "Дивитися офлайн (завантажено)", "Watch offline (downloaded)"),
+                        14,
+                        7),
                     Classes = { "accent" }
                 };
                 playOfflineBtn.Click += (_, _) => _onPlay(
@@ -415,7 +459,14 @@ public sealed class DetailView : UserControl
             }
             else if (activeDl is not null)
             {
-                var dlBannerBtn = new Button { Content = Prism.Core.I18n.L10n.T($"⬇ Загрузка в менеджере ({activeDl.Title}) → Открыть", $"⬇ Завантаження в менеджері ({activeDl.Title}) → Відкрити", $"⬇ Downloading ({activeDl.Title}) → Open") };
+                var dlBannerBtn = new Button
+                {
+                    Content = UiFactory.IconButtonContent(
+                        UiFactory.Icons.Download,
+                        Prism.Core.I18n.L10n.T($"Загрузка в менеджере ({activeDl.Title}) → Открыть", $"Завантаження в менеджері ({activeDl.Title}) → Відкрити", $"Downloading ({activeDl.Title}) → Open"),
+                        14,
+                        7)
+                };
                 dlBannerBtn.Click += (_, _) => _onOpenDownloads();
                 rightCol.Children.Add(dlBannerBtn);
             }
@@ -423,7 +474,7 @@ public sealed class DetailView : UserControl
             var headerGrid = new Grid
             {
                 ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-                Margin = new Thickness(22),
+                Margin = new Thickness(24, 58, 24, 24),
                 VerticalAlignment = VerticalAlignment.Top
             };
             Grid.SetColumn(posterFrame, 0);
@@ -431,55 +482,63 @@ public sealed class DetailView : UserControl
             headerGrid.Children.Add(posterFrame);
             headerGrid.Children.Add(rightCol);
 
-            // Compact desktop backdrop layer: capped height so hero stays compact and poster aligns directly with title
+            // Seamless full-bleed hero backdrop blending 100% into #0B0C10
             var bgUrl = TmdbApi.ImageUrl(d.Item.BackdropPath ?? d.Item.PosterPath, "w1280", s);
             var backdropImg = new Image
             {
                 Stretch = Stretch.UniformToFill,
-                Opacity = 0.34,
-                MaxHeight = 360,
+                Opacity = 0.42,
+                Height = 380,
                 VerticalAlignment = VerticalAlignment.Top
             };
             _images.Bind(backdropImg, bgUrl, 1280);
 
             var backdropSideScrim = new Border
             {
+                Height = 380,
+                VerticalAlignment = VerticalAlignment.Top,
                 Background = new LinearGradientBrush
                 {
                     StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
                     EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
                     GradientStops =
                     {
-                        new GradientStop(Color.Parse("#F50E1118"), 0.0),
-                        new GradientStop(Color.Parse("#CC0E1118"), 0.55),
-                        new GradientStop(Color.Parse("#700E1118"), 1.0)
+                        new GradientStop(Color.Parse("#EE0B0C10"), 0.0),
+                        new GradientStop(Color.Parse("#990B0C10"), 0.48),
+                        new GradientStop(Color.Parse("#550B0C10"), 1.0)
                     }
                 }
             };
             var backdropBottomScrim = new Border
             {
+                Height = 380,
+                VerticalAlignment = VerticalAlignment.Top,
                 Background = new LinearGradientBrush
                 {
                     StartPoint = new RelativePoint(0.5, 0.0, RelativeUnit.Relative),
                     EndPoint = new RelativePoint(0.5, 1.0, RelativeUnit.Relative),
                     GradientStops =
                     {
-                        new GradientStop(Color.Parse("#150E1118"), 0.0),
-                        new GradientStop(Color.Parse("#CC0E1118"), 0.72),
-                        new GradientStop(Color.Parse("#FF0E1118"), 1.0)
+                        new GradientStop(Color.Parse("#000B0C10"), 0.0),
+                        new GradientStop(Color.Parse("#B00B0C10"), 0.62),
+                        new GradientStop(Color.Parse("#FF0B0C10"), 1.0)
                     }
                 }
             };
 
-            _body.Children.Add(new Border
+            _body.Children.Add(new Grid
             {
-                CornerRadius = new CornerRadius(14),
+                MinHeight = 380,
                 ClipToBounds = true,
-                BorderBrush = new SolidColorBrush(Color.FromArgb(42, 255, 255, 255)),
-                BorderThickness = new Thickness(1),
-                Background = new SolidColorBrush(Color.Parse("#0E1118")),
-                Child = new Grid { Children = { backdropImg, backdropSideScrim, backdropBottomScrim, headerGrid } }
+                Background = new SolidColorBrush(Color.Parse("#0B0C10")),
+                Children = { backdropImg, backdropSideScrim, backdropBottomScrim, headerGrid }
             });
+
+            var contentSection = new StackPanel
+            {
+                Spacing = 18,
+                Margin = new Thickness(24, 0)
+            };
 
             // Detailed Title Facts Grid
             var facts = new List<(string Label, string Value)>();
@@ -519,7 +578,7 @@ public sealed class DetailView : UserControl
                     };
                     factsWrap.Children.Add(cell);
                 }
-                _body.Children.Add(UiFactory.SurfaceCard(new StackPanel
+                contentSection.Children.Add(UiFactory.SurfaceCard(new StackPanel
                 {
                     Spacing = 10,
                     Children =
@@ -533,7 +592,7 @@ public sealed class DetailView : UserControl
             // Cast horizontal strip
             if (d.Cast.Count > 0)
             {
-                var castRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 2, 0, 14) };
+                var castRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 2, 0, 4) };
                 foreach (var actor in d.Cast.Take(18))
                 {
                     var avatar = new Image { Width = 78, Height = 96, Stretch = Stretch.UniformToFill };
@@ -587,11 +646,11 @@ public sealed class DetailView : UserControl
 
                 var castScroller = new ScrollViewer
                 {
-                    HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
                     VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
                     Content = castRow
                 };
-                _body.Children.Add(new StackPanel
+                contentSection.Children.Add(new StackPanel
                 {
                     Spacing = 8,
                     Children =
@@ -602,47 +661,125 @@ public sealed class DetailView : UserControl
                 });
             }
 
-            // Seasons & Episodes
+            // Seasons & 16:9 Episodes
             if (d.Item.MediaType == MediaType.Tv && d.Seasons.Count > 0)
             {
                 var seasonsHeader = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
                 seasonsHeader.Children.Add(new TextBlock { Text = str.Episodes, FontSize = 20, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-                var dlSeasonBtn = new Button { Content = $"⬇ {str.DownloadSeason} {_selectedSeason}" };
+                var dlSeasonBtn = new Button
+                {
+                    Content = UiFactory.IconButtonContent(UiFactory.Icons.Download, $"{str.DownloadSeason} {_selectedSeason}", 14, 7)
+                };
                 dlSeasonBtn.Click += async (_, _) => await OpenSourcePickerAsync(pluginActions, _selectedSeason, null);
                 seasonsHeader.Children.Add(dlSeasonBtn);
-                _body.Children.Add(seasonsHeader);
+                contentSection.Children.Add(seasonsHeader);
 
-                var seasonPills = new WrapPanel { Orientation = Orientation.Horizontal };
+                var seasonPills = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
                 foreach (var sn in d.Seasons)
                 {
                     var btn = new Button
                     {
                         Content = Prism.Core.I18n.L10n.T($"Сезон {sn.SeasonNumber}", $"Сезон {sn.SeasonNumber}", $"Season {sn.SeasonNumber}"),
-                        Margin = new Thickness(0, 0, 8, 6),
-                        Classes = { }
+                        CornerRadius = new CornerRadius(10),
+                        Padding = new Thickness(14, 7)
                     };
                     if (sn.SeasonNumber == _selectedSeason) btn.Classes.Add("accent");
                     var num = sn.SeasonNumber;
                     btn.Click += async (_, _) => { _selectedSeason = num; await RenderAsync(); };
                     seasonPills.Children.Add(btn);
                 }
-                _body.Children.Add(seasonPills);
+                contentSection.Children.Add(new ScrollViewer
+                {
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                    Content = seasonPills
+                });
 
+                var episodesList = new StackPanel { Spacing = 10 };
                 foreach (var ep in episodes)
                 {
                     var tl = timelines.FirstOrDefault(t => t.Season == ep.SeasonNumber && t.Episode == ep.EpisodeNumber);
                     var watched = tl?.Percent >= 85;
                     var epDl = cardDownloads.FirstOrDefault(x => x.Season == ep.SeasonNumber && x.Episode == ep.EpisodeNumber);
 
+                    var stillImg = new Image
+                    {
+                        Width = 224,
+                        Height = 126,
+                        Stretch = Stretch.UniformToFill
+                    };
+                    var stillUrl = TmdbApi.ImageUrl(!string.IsNullOrWhiteSpace(ep.StillPath) ? ep.StillPath : d.Item.BackdropPath, "w500", s);
+                    _images.Bind(stillImg, stillUrl, 450);
+
+                    var stillOverlay = new Grid
+                    {
+                        Width = 224,
+                        Height = 126,
+                        Children = { stillImg }
+                    };
+
+                    var epCodeBadge = UiFactory.Badge($"S{ep.SeasonNumber:00}E{ep.EpisodeNumber:00}", "#D90B0C10", "#F5B841");
+                    epCodeBadge.HorizontalAlignment = HorizontalAlignment.Left;
+                    epCodeBadge.VerticalAlignment = VerticalAlignment.Top;
+                    epCodeBadge.Margin = new Thickness(8);
+                    stillOverlay.Children.Add(epCodeBadge);
+
+                    if (watched)
+                    {
+                        stillOverlay.Children.Add(new Border
+                        {
+                            Background = new SolidColorBrush(Color.Parse("#D916A34A")),
+                            CornerRadius = new CornerRadius(6),
+                            Padding = new Thickness(6, 4),
+                            Margin = new Thickness(8),
+                            HorizontalAlignment = HorizontalAlignment.Right,
+                            VerticalAlignment = VerticalAlignment.Top,
+                            Child = UiFactory.VectorIcon(UiFactory.Icons.Check, 12, Brushes.White)
+                        });
+                    }
+
+                    if (tl is not null && tl.Percent > 0)
+                    {
+                        var pctWidth = Math.Clamp(tl.Percent, 0, 100) * 224.0 / 100.0;
+                        stillOverlay.Children.Add(new Border
+                        {
+                            Height = 3,
+                            VerticalAlignment = VerticalAlignment.Bottom,
+                            Background = new SolidColorBrush(Color.FromArgb(140, 0, 0, 0)),
+                            Child = new Border
+                            {
+                                Width = pctWidth,
+                                Height = 3,
+                                HorizontalAlignment = HorizontalAlignment.Left,
+                                Background = new SolidColorBrush(Color.Parse("#F5B841"))
+                            }
+                        });
+                    }
+
+                    var stillFrame = new Border
+                    {
+                        Width = 224,
+                        Height = 126,
+                        CornerRadius = new CornerRadius(8),
+                        ClipToBounds = true,
+                        Background = new SolidColorBrush(Color.Parse("#181B24")),
+                        BorderBrush = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+                        BorderThickness = new Thickness(1),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Child = stillOverlay
+                    };
+
                     var epDlBtn = new Button
                     {
+                        Padding = new Thickness(12, 7),
                         Content = epDl?.Status switch
                         {
-                            DownloadStatus.Completed => Prism.Core.I18n.L10n.T("▶ Офлайн", "▶ Офлайн", "▶ Offline"),
-                            DownloadStatus.Downloading or DownloadStatus.Queued => Prism.Core.I18n.L10n.T("⬇ Загрузка...", "⬇ Завантаження...", "⬇ Downloading..."),
-                            _ => $"⬇ {str.DownloadSelected}"
+                            DownloadStatus.Completed => UiFactory.IconButtonContent(UiFactory.Icons.Play, Prism.Core.I18n.L10n.T("Офлайн", "Офлайн", "Offline"), 13, 6),
+                            DownloadStatus.Downloading or DownloadStatus.Queued => UiFactory.IconButtonContent(UiFactory.Icons.Download, Prism.Core.I18n.L10n.T("Загрузка...", "Завантаження...", "Downloading..."), 13, 6),
+                            _ => UiFactory.IconButtonContent(UiFactory.Icons.Download, str.DownloadSelected, 13, 6)
                         }
                     };
+                    if (epDl?.Status == DownloadStatus.Completed) epDlBtn.Classes.Add("accent");
                     epDlBtn.Click += async (_, _) =>
                     {
                         if (epDl?.Status == DownloadStatus.Completed)
@@ -674,34 +811,106 @@ public sealed class DetailView : UserControl
                         }
                     };
 
-                    var watchBtn = new Button { Content = watched ? Prism.Core.I18n.L10n.T("✓ Просмотрено", "✓ Переглянуто", "✓ Watched") : Prism.Core.I18n.L10n.T("Отметить", "Позначити", "Mark watched") };
+                    var watchBtn = new Button
+                    {
+                        Padding = new Thickness(12, 7),
+                        Content = watched
+                            ? UiFactory.IconButtonContent(UiFactory.Icons.Check, Prism.Core.I18n.L10n.T("Просмотрено", "Переглянуто", "Watched"), 13, 6)
+                            : Prism.Core.I18n.L10n.T("Отметить", "Позначити", "Mark watched")
+                    };
                     watchBtn.Click += async (_, _) =>
                     {
                         await _container.Repository.ToggleEpisodeWatchedAsync(d.Item.Id, ep.SeasonNumber, ep.EpisodeNumber);
                         await RenderAsync();
                     };
 
-                    var epRow = new DockPanel { LastChildFill = true };
-                    var rightBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { epDlBtn, watchBtn } };
-                    DockPanel.SetDock(rightBtns, Dock.Right);
-                    epRow.Children.Add(rightBtns);
-                    epRow.Children.Add(new StackPanel
+                    var epMetaRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                    if (ep.RuntimeMinutes > 0)
                     {
-                        Spacing = 3,
+                        epMetaRow.Children.Add(UiFactory.Badge(
+                            Prism.Core.I18n.L10n.T($"{ep.RuntimeMinutes} мин", $"{ep.RuntimeMinutes} хв", $"{ep.RuntimeMinutes} min"),
+                            "#24FFFFFF",
+                            "#CBD5E1"));
+                    }
+                    if (!string.IsNullOrWhiteSpace(ep.AirDate))
+                    {
+                        epMetaRow.Children.Add(new TextBlock
+                        {
+                            Text = ep.AirDate,
+                            FontSize = 12,
+                            Opacity = 0.65,
+                            VerticalAlignment = VerticalAlignment.Center
+                        });
+                    }
+                    if (tl is not null && tl.Percent > 0)
+                    {
+                        epMetaRow.Children.Add(new TextBlock
+                        {
+                            Text = $"• {tl.Percent}%",
+                            FontSize = 12,
+                            Foreground = new SolidColorBrush(Color.Parse("#F5B841")),
+                            FontWeight = FontWeight.SemiBold,
+                            VerticalAlignment = VerticalAlignment.Center
+                        });
+                    }
+
+                    var epInfoCol = new StackPanel
+                    {
+                        Spacing = 5,
+                        Margin = new Thickness(16, 2, 16, 2),
+                        VerticalAlignment = VerticalAlignment.Center,
                         Children =
                         {
-                            new TextBlock { Text = $"S{ep.SeasonNumber:00}E{ep.EpisodeNumber:00} • {ep.Name}", FontWeight = FontWeight.SemiBold },
-                            new TextBlock { Text = $"{ep.AirDate}  {(tl is not null && tl.Percent > 0 ? $"• {tl.Percent}%" : "")}", FontSize = 12, Opacity = 0.7 }
+                            new TextBlock
+                            {
+                                Text = ep.Name,
+                                FontSize = 15,
+                                FontWeight = FontWeight.SemiBold,
+                                MaxLines = 1,
+                                TextTrimming = TextTrimming.CharacterEllipsis
+                            },
+                            epMetaRow,
+                            new TextBlock
+                            {
+                                Text = ep.Overview,
+                                FontSize = 12.5,
+                                Opacity = 0.72,
+                                TextWrapping = TextWrapping.Wrap,
+                                MaxLines = 2,
+                                TextTrimming = TextTrimming.CharacterEllipsis,
+                                IsVisible = !string.IsNullOrWhiteSpace(ep.Overview)
+                            }
                         }
-                    });
-                    _body.Children.Add(UiFactory.SurfaceCard(epRow, padding: 10));
+                    };
+
+                    var rightBtns = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 8,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children = { epDlBtn, watchBtn }
+                    };
+
+                    var epGrid = new Grid
+                    {
+                        ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto")
+                    };
+                    Grid.SetColumn(stillFrame, 0);
+                    Grid.SetColumn(epInfoCol, 1);
+                    Grid.SetColumn(rightBtns, 2);
+                    epGrid.Children.Add(stillFrame);
+                    epGrid.Children.Add(epInfoCol);
+                    epGrid.Children.Add(rightBtns);
+
+                    episodesList.Children.Add(UiFactory.SurfaceCard(epGrid, cornerRadius: 12, padding: 12));
                 }
+                contentSection.Children.Add(episodesList);
             }
 
             // CUB Reactions & Comments
             if (s.ShowCardReactions)
             {
-                var reactBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                var reactBar = new WrapPanel { Orientation = Orientation.Horizontal };
                 foreach (var rType in new[]
                 {
                     ("fire", Prism.Core.I18n.L10n.T("🔥 Огонь", "🔥 Вогонь", "🔥 Fire")),
@@ -711,7 +920,26 @@ public sealed class DetailView : UserControl
                 })
                 {
                     var count = reactions.FirstOrDefault(r => r.Type == rType.Item1)?.Counter ?? 0;
-                    var rb = new Button { Content = $"{rType.Item2} ({count})" };
+                    var rb = new Button
+                    {
+                        Content = new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal,
+                            Spacing = 6,
+                            Children =
+                            {
+                                new TextBlock { Text = rType.Item2, FontSize = 12.5, FontWeight = FontWeight.Medium },
+                                new TextBlock { Text = count.ToString(), FontSize = 12, Opacity = 0.72, FontWeight = FontWeight.SemiBold }
+                            }
+                        },
+                        CornerRadius = new CornerRadius(16),
+                        Padding = new Thickness(12, 6),
+                        Margin = new Thickness(0, 0, 8, 6),
+                        Background = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255)),
+                        BorderBrush = new SolidColorBrush(Color.FromArgb(36, 255, 255, 255)),
+                        BorderThickness = new Thickness(1),
+                        Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+                    };
                     var rt = rType.Item1;
                     rb.Click += async (_, _) =>
                     {
@@ -720,14 +948,14 @@ public sealed class DetailView : UserControl
                     };
                     reactBar.Children.Add(rb);
                 }
-                _body.Children.Add(reactBar);
+                contentSection.Children.Add(reactBar);
 
                 if (comments.Count > 0)
                 {
-                    _body.Children.Add(new TextBlock { Text = str.Comments, FontSize = 18, FontWeight = FontWeight.SemiBold });
+                    contentSection.Children.Add(new TextBlock { Text = str.Comments, FontSize = 18, FontWeight = FontWeight.SemiBold });
                     foreach (var cm in comments.Take(6))
                     {
-                        _body.Children.Add(UiFactory.SurfaceCard(new StackPanel
+                        contentSection.Children.Add(UiFactory.SurfaceCard(new StackPanel
                         {
                             Spacing = 4,
                             Children =
@@ -741,11 +969,13 @@ public sealed class DetailView : UserControl
             }
 
             if (d.Collection is { Parts.Count: > 1 })
-                _body.Children.Add(UiFactory.BuildCarousel(d.Collection.Name, d.Collection.Parts, s, _images, _onOpenDetail));
+                contentSection.Children.Add(UiFactory.BuildCarousel(d.Collection.Name, d.Collection.Parts, s, _images, _onOpenDetail));
             if (d.Recommendations.Count > 0)
-                _body.Children.Add(UiFactory.BuildCarousel(str.Recommendations, d.Recommendations, s, _images, _onOpenDetail));
+                contentSection.Children.Add(UiFactory.BuildCarousel(str.Recommendations, d.Recommendations, s, _images, _onOpenDetail));
             if (d.Similar.Count > 0)
-                _body.Children.Add(UiFactory.BuildCarousel(str.Similar, d.Similar, s, _images, _onOpenDetail));
+                contentSection.Children.Add(UiFactory.BuildCarousel(str.Similar, d.Similar, s, _images, _onOpenDetail));
+
+            _body.Children.Add(contentSection);
         });
     }
 
@@ -1086,34 +1316,138 @@ public sealed class TorrentsView : UserControl
         foreach (var t in filtered)
         {
             var isPref = IsPreferredVoice(t);
-            var badges = new List<string>();
-            if (isPref) badges.Add("★");
-            badges.Add(t.SizeFormatted);
-            badges.Add($"▲ {t.Seeders}");
-            badges.Add($"▼ {t.Peers}");
-            if (t.Parsed.IsCamRip) badges.Add("CAM");
-            if (!string.IsNullOrWhiteSpace(t.Parsed.Quality)) badges.Add(t.Parsed.Quality.ToUpperInvariant());
-            if (t.Parsed.Hdr) badges.Add("HDR");
-            if (!string.IsNullOrWhiteSpace(t.Parsed.DolbyVision)) badges.Add(t.Parsed.DolbyVision);
-            badges.AddRange(t.Parsed.Voices.Take(2));
-            if (!string.IsNullOrWhiteSpace(t.Tracker)) badges.Add(t.Tracker);
+            var pills = new WrapPanel { Orientation = Orientation.Horizontal };
+
+            Border MakePill(Control child, string bgHex = "#1CFFFFFF", string? borderHex = null) => new()
+            {
+                Background = new SolidColorBrush(Color.Parse(bgHex)),
+                BorderBrush = borderHex is not null ? new SolidColorBrush(Color.Parse(borderHex)) : null,
+                BorderThickness = borderHex is not null ? new Thickness(1) : new Thickness(0),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(8, 3),
+                Margin = new Thickness(0, 0, 6, 4),
+                Child = child
+            };
+
+            Border MakeTextPill(string text, string bgHex = "#1CFFFFFF", string fgHex = "#E2E8F0", FontWeight? weight = null) =>
+                MakePill(new TextBlock
+                {
+                    Text = text,
+                    FontSize = 11.5,
+                    FontWeight = weight ?? FontWeight.Medium,
+                    Foreground = new SolidColorBrush(Color.Parse(fgHex))
+                }, bgHex);
+
+            if (isPref)
+            {
+                pills.Children.Add(MakePill(
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 4,
+                        Children =
+                        {
+                            UiFactory.VectorIcon(UiFactory.Icons.Sparkles, 12, new SolidColorBrush(Color.Parse("#F5B841"))),
+                            new TextBlock
+                            {
+                                Text = Prism.Core.I18n.L10n.T("Избр. озвучка", "Обр. озвучка", "Preferred"),
+                                FontSize = 11.5,
+                                FontWeight = FontWeight.SemiBold,
+                                Foreground = new SolidColorBrush(Color.Parse("#F5B841"))
+                            }
+                        }
+                    },
+                    "#26F5B841",
+                    "#66F5B841"));
+            }
+
+            var seedColor = t.Seeders >= 20 ? "#22C55E" : (t.Seeders >= 5 ? "#F59E0B" : "#EF4444");
+            pills.Children.Add(MakePill(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new Border
+                    {
+                        Width = 7,
+                        Height = 7,
+                        CornerRadius = new CornerRadius(4),
+                        Background = new SolidColorBrush(Color.Parse(seedColor)),
+                        VerticalAlignment = VerticalAlignment.Center
+                    },
+                    new TextBlock
+                    {
+                        Text = $"▲ {t.Seeders} / ▼ {t.Peers}",
+                        FontSize = 11.5,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = new SolidColorBrush(Color.Parse("#E2E8F0"))
+                    }
+                }
+            }));
+
+            if (t.Parsed.IsCamRip)
+                pills.Children.Add(MakeTextPill("CAM", "#2AEF4444", "#FCA5A5", FontWeight.SemiBold));
+
+            if (!string.IsNullOrWhiteSpace(t.Parsed.Quality))
+            {
+                var qUpper = t.Parsed.Quality.ToUpperInvariant();
+                var (qBg, qFg) = qUpper switch
+                {
+                    "4K" or "2160P" => ("#26F5B841", "#F5B841"),
+                    "1080P" => ("#2660A5FA", "#60A5FA"),
+                    "720P" => ("#2664748B", "#CBD5E1"),
+                    _ => ("#1CFFFFFF", "#E2E8F0")
+                };
+                pills.Children.Add(MakeTextPill(qUpper, qBg, qFg, FontWeight.SemiBold));
+            }
+
+            if (t.Parsed.Hdr)
+                pills.Children.Add(MakeTextPill("HDR", "#1CFFFFFF", "#FDE68A", FontWeight.SemiBold));
+
+            if (!string.IsNullOrWhiteSpace(t.Parsed.DolbyVision))
+                pills.Children.Add(MakeTextPill(t.Parsed.DolbyVision, "#1CFFFFFF", "#C4B5FD", FontWeight.SemiBold));
+
+            pills.Children.Add(MakeTextPill(t.SizeFormatted));
+
+            foreach (var voice in t.Parsed.Voices.Take(2))
+                pills.Children.Add(MakeTextPill(voice, "#1CFFFFFF", "#CBD5E1"));
+
+            if (!string.IsNullOrWhiteSpace(t.Tracker))
+                pills.Children.Add(MakeTextPill(t.Tracker, "#14FFFFFF", "#94A3B8"));
 
             var row = new DockPanel { LastChildFill = true };
-            var selectBtn = new Button { Content = Prism.Core.I18n.L10n.T("Открыть", "Відкрити", "Open"), Classes = { "accent" } };
+            var selectBtn = new Button
+            {
+                Content = UiFactory.IconButtonContent(UiFactory.Icons.Play, Prism.Core.I18n.L10n.T("Открыть", "Відкрити", "Open"), 13, 6),
+                Classes = { "accent" },
+                Padding = new Thickness(14, 8),
+                VerticalAlignment = VerticalAlignment.Center
+            };
             DockPanel.SetDock(selectBtn, Dock.Right);
             var torrent = t;
             selectBtn.Click += (_, _) => _ = SelectTorrentAsync(torrent);
             row.Children.Add(selectBtn);
             row.Children.Add(new StackPanel
             {
-                Spacing = 4,
+                Spacing = 6,
+                Margin = new Thickness(0, 0, 14, 0),
                 Children =
                 {
-                    new TextBlock { Text = t.Title, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
-                    new TextBlock { Text = string.Join("  •  ", badges), FontSize = 12, Opacity = isPref ? 0.95 : 0.78 }
+                    new TextBlock { Text = t.Title, FontWeight = FontWeight.SemiBold, FontSize = 14, TextWrapping = TextWrapping.Wrap },
+                    pills
                 }
             });
-            _listPanel.Children.Add(UiFactory.SurfaceCard(row, padding: 12));
+
+            var card = UiFactory.SurfaceCard(row, cornerRadius: 12, padding: 14);
+            if (isPref)
+            {
+                card.Background = new SolidColorBrush(Color.Parse("#1AF5B841"));
+                card.BorderBrush = new SolidColorBrush(Color.Parse("#88F5B841"));
+                card.BorderThickness = new Thickness(3, 1, 1, 1);
+            }
+            _listPanel.Children.Add(card);
         }
     }
 
@@ -1153,7 +1487,14 @@ public sealed class TorrentsView : UserControl
         _statusTxt.Text = Prism.Core.I18n.L10n.T($"Готово: {torr.Files.Count} файлов", $"Готово: {torr.Files.Count} файлів", $"Ready: {torr.Files.Count} files");
 
         var filesPanel = new StackPanel { Spacing = 8, Width = 540 };
-        var dlAllBtn = new Button { Content = Prism.Core.I18n.L10n.T($"⬇ Скачать все ({torr.Files.Count})", $"⬇ Завантажити всі ({torr.Files.Count})", $"⬇ Download all ({torr.Files.Count})") };
+        var dlAllBtn = new Button
+        {
+            Content = UiFactory.IconButtonContent(
+                UiFactory.Icons.Download,
+                Prism.Core.I18n.L10n.T($"Скачать все ({torr.Files.Count})", $"Завантажити всі ({torr.Files.Count})", $"Download all ({torr.Files.Count})"),
+                14,
+                7)
+        };
         filesPanel.Children.Add(dlAllBtn);
 
         var sv = new ScrollViewer { MaxHeight = 380 };
@@ -1187,7 +1528,12 @@ public sealed class TorrentsView : UserControl
         {
             var idx = i;
             var file = torr.Files[i];
-            var playBtn = new Button { Content = Prism.Core.I18n.L10n.T("▶ Смотреть", "▶ Дивитися", "▶ Watch"), Classes = { "accent" } };
+            var playBtn = new Button
+            {
+                Content = UiFactory.IconButtonContent(UiFactory.Icons.Play, Prism.Core.I18n.L10n.T("Смотреть", "Дивитися", "Watch"), 13, 6),
+                Classes = { "accent" },
+                Padding = new Thickness(12, 6)
+            };
             playBtn.Click += async (_, _) =>
             {
                 dlg.Hide();
@@ -1204,14 +1550,23 @@ public sealed class TorrentsView : UserControl
                     year: _movie?.Year,
                     voteAverage: _movie?.VoteAverage ?? 0);
             };
-            var extPlayBtn = new Button { Content = "↗" };
+            var extPlayBtn = new Button
+            {
+                Content = UiFactory.VectorIcon(UiFactory.Icons.External, 14),
+                Padding = new Thickness(9, 6)
+            };
             ToolTip.SetTip(extPlayBtn, Prism.Core.I18n.L10n.T("Открыть во внешнем плеере", "Відкрити у зовнішньому плеєрі", "Open in external player"));
             extPlayBtn.Click += (_, _) =>
             {
                 var url = _container.TorrServer.BuildStreamUrl(torr.Hash, file);
                 ExternalPlayerService.Launch(url, file.DisplayTitle, _container.SettingsRepo.CurrentSettings.ExternalPlayerPath);
             };
-            var dlBtn = new Button { Content = "⬇" };
+            var dlBtn = new Button
+            {
+                Content = UiFactory.VectorIcon(UiFactory.Icons.Download, 14),
+                Padding = new Thickness(9, 6)
+            };
+            ToolTip.SetTip(dlBtn, str.DownloadSelected);
             dlBtn.Click += async (_, _) =>
             {
                 await _container.DownloadManager.EnqueueAsync(new DownloadRequest(
@@ -1227,18 +1582,37 @@ public sealed class TorrentsView : UserControl
                     TorrFileId: file.Id));
             };
             var row = new DockPanel { LastChildFill = true };
-            var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { dlBtn, extPlayBtn, playBtn } };
+            var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Children = { dlBtn, extPlayBtn, playBtn } };
             DockPanel.SetDock(btns, Dock.Right);
             row.Children.Add(btns);
+
+            var fileMeta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            if (file.Season is > 0 || file.Episode is > 0)
+            {
+                var epBadgeText = file.Season is > 0 && file.Episode is > 0
+                    ? $"S{file.Season.Value:00}E{file.Episode.Value:00}"
+                    : (file.Episode is > 0 ? $"E{file.Episode.Value:00}" : $"S{file.Season!.Value:00}");
+                fileMeta.Children.Add(UiFactory.Badge(epBadgeText, "#2EF5B841", "#F5B841"));
+            }
+            fileMeta.Children.Add(new TextBlock
+            {
+                Text = TorrentTitleParser.FormatBytes(file.LengthBytes),
+                FontSize = 11.5,
+                Opacity = 0.72,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
             row.Children.Add(new StackPanel
             {
+                Spacing = 4,
+                Margin = new Thickness(0, 0, 12, 0),
                 Children =
                 {
                     new TextBlock { Text = file.DisplayTitle, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.Medium },
-                    new TextBlock { Text = TorrentTitleParser.FormatBytes(file.LengthBytes), FontSize = 11, Opacity = 0.7 }
+                    fileMeta
                 }
             });
-            list.Children.Add(UiFactory.SurfaceCard(row, padding: 8));
+            list.Children.Add(UiFactory.SurfaceCard(row, padding: 10));
         }
         sv.Content = list;
         filesPanel.Children.Add(sv);

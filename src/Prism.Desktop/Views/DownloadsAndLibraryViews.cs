@@ -18,7 +18,7 @@ public sealed class DownloadsView : UserControl
     private readonly Action<MediaType, int> _onOpenDetail;
     private readonly Action<string, string, PlaybackQueueContext> _onPlayLocal;
 
-    private readonly StackPanel _listPanel = new() { Spacing = 10 };
+    private readonly StackPanel _listPanel = new() { Spacing = 12 };
     private readonly StackPanel _filtersRow = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
     private readonly TextBlock _storageTxt = new() { FontWeight = FontWeight.SemiBold };
     private readonly Action _downloadsChangedHandler;
@@ -36,19 +36,19 @@ public sealed class DownloadsView : UserControl
         _onPlayLocal = onPlayLocal;
 
         var str = Prism.Core.I18n.L10n.Current;
-        var pauseAllBtn = new Button { Content = Prism.Core.I18n.L10n.T("⏸ Пауза всем", "⏸ Пауза всім", "⏸ Pause all") };
+        var pauseAllBtn = new Button { Content = Prism.Core.I18n.L10n.T("Пауза всем", "Пауза всім", "Pause all") };
         pauseAllBtn.Click += async (_, _) => await _container.DownloadManager.PauseAllAsync();
 
-        var resumeAllBtn = new Button { Content = Prism.Core.I18n.L10n.T("▶ Возобновить", "▶ Відновити", "▶ Resume all") };
+        var resumeAllBtn = new Button { Content = UiFactory.IconButtonContent(UiFactory.Icons.Play, Prism.Core.I18n.L10n.T("Возобновить", "Відновити", "Resume all")) };
         resumeAllBtn.Click += async (_, _) => await _container.DownloadManager.ResumeAllAsync();
 
-        var folderBtn = new Button { Content = Prism.Core.I18n.L10n.T("📁 Папка загрузок", "📁 Папка завантажень", "📁 Downloads folder") };
+        var folderBtn = new Button { Content = Prism.Core.I18n.L10n.T("Папка загрузок", "Папка завантажень", "Downloads folder") };
         folderBtn.Click += (_, _) => UiFactory.OpenInExplorer(_container.DownloadManager.DownloadsDir());
 
-        var clearBtn = new Button { Content = Prism.Core.I18n.L10n.T("🗑 Очистить готовые", "🗑 Очистити готові", "🗑 Clear completed") };
+        var clearBtn = new Button { Content = UiFactory.IconButtonContent(UiFactory.Icons.Close, Prism.Core.I18n.L10n.T("Очистить готовые", "Очистити готові", "Clear completed")) };
         clearBtn.Click += async (_, _) => await _container.DownloadManager.ClearCompletedAsync(deleteFiles: false);
 
-        var delWatchedBtn = new Button { Content = $"🧹 {str.DeleteWatched}" };
+        var delWatchedBtn = new Button { Content = str.DeleteWatched };
         delWatchedBtn.Click += async (_, _) => await _container.DownloadManager.DeleteWatchedAsync(deleteFiles: true);
 
         var actionsRow = new WrapPanel
@@ -62,16 +62,22 @@ public sealed class DownloadsView : UserControl
 
         Content = new ScrollViewer
         {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             Content = new StackPanel
             {
                 Margin = new Thickness(24, 18, 24, 32),
-                Spacing = 12,
+                Spacing = 14,
                 Children =
                 {
                     new TextBlock { Text = str.DownloadsTitle, FontSize = 24, FontWeight = FontWeight.Bold },
                     UiFactory.SurfaceCard(_storageTxt, padding: 14),
                     actionsRow,
-                    _filtersRow,
+                    new ScrollViewer
+                    {
+                        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden,
+                        VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                        Content = _filtersRow
+                    },
                     _listPanel
                 }
             }
@@ -172,30 +178,40 @@ public sealed class DownloadsView : UserControl
         if (d.IsHls && d.HlsSegmentsTotal > 0 && d.Status == DownloadStatus.Downloading)
             parts.Add($"({d.HlsSegmentsDone}/{d.HlsSegmentsTotal})");
 
-        var btnStack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var btnStack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         if (d.Status is DownloadStatus.Downloading or DownloadStatus.Queued)
         {
-            var b = new Button { Content = $"⏸ {str.DownloadPaused}" };
+            var b = new Button { Content = str.DownloadPaused };
             b.Click += async (_, _) => await _container.DownloadManager.PauseAsync(d.Id);
             btnStack.Children.Add(b);
         }
         else if (d.Status is DownloadStatus.Paused or DownloadStatus.Failed)
         {
-            var b = new Button { Content = d.Status == DownloadStatus.Failed ? $"↻ {str.Retry}" : Prism.Core.I18n.L10n.T("▶ Продолжить", "▶ Продовжити", "▶ Resume"), Classes = { "accent" } };
+            var b = new Button
+            {
+                Content = d.Status == DownloadStatus.Failed
+                    ? str.Retry
+                    : UiFactory.IconButtonContent(UiFactory.Icons.Play, Prism.Core.I18n.L10n.T("Продолжить", "Продовжити", "Resume")),
+                Classes = { "accent" }
+            };
             b.Click += async (_, _) => await _container.DownloadManager.ResumeAsync(d.Id);
             btnStack.Children.Add(b);
         }
         else if (d.Status == DownloadStatus.Completed)
         {
-            var playBtn = new Button { Content = Prism.Core.I18n.L10n.T("▶ Смотреть", "▶ Дивитися", "▶ Watch"), Classes = { "accent" } };
+            var playBtn = new Button
+            {
+                Content = UiFactory.IconButtonContent(UiFactory.Icons.Play, Prism.Core.I18n.L10n.T("Смотреть", "Дивитися", "Watch")),
+                Classes = { "accent" }
+            };
             playBtn.Click += (_, _) => _onPlayLocal(
                 d.FilePath,
                 d.Title,
                 new PlaybackQueueContext("", new[] { new PlaybackEpisodeItem(d.Title, d.FilePath, d.Season, d.Episode) }, 0, d.CardId, d.MediaType, d.PosterPath));
-            var extBtn = new Button { Content = "↗" };
+            var extBtn = new Button { Content = UiFactory.VectorIcon(UiFactory.Icons.External, 14) };
             ToolTip.SetTip(extBtn, Prism.Core.I18n.L10n.T("Открыть во внешнем плеере", "Відкрити у зовнішньому плеєрі", "Open in external player"));
             extBtn.Click += (_, _) => ExternalPlayerService.Launch(d.FilePath, d.Title, _container.SettingsRepo.CurrentSettings.ExternalPlayerPath);
-            var expBtn = new Button { Content = Prism.Core.I18n.L10n.T("📁 В папке", "📁 У папці", "📁 Open folder") };
+            var expBtn = new Button { Content = Prism.Core.I18n.L10n.T("В папке", "У папці", "Open folder") };
             expBtn.Click += (_, _) => UiFactory.OpenInExplorer(d.FilePath);
             btnStack.Children.Add(playBtn);
             btnStack.Children.Add(extBtn);
@@ -209,7 +225,8 @@ public sealed class DownloadsView : UserControl
             btnStack.Children.Add(cardBtn);
         }
 
-        var delBtn = new Button { Content = "🗑" };
+        var delBtn = new Button { Content = UiFactory.VectorIcon(UiFactory.Icons.Close, 14) };
+        ToolTip.SetTip(delBtn, str.Delete);
         delBtn.Click += async (_, _) => await _container.DownloadManager.DeleteAsync(d.Id, deleteFile: true);
         btnStack.Children.Add(delBtn);
 
@@ -220,6 +237,7 @@ public sealed class DownloadsView : UserControl
         var infoCol = new StackPanel
         {
             Spacing = 4,
+            Margin = new Thickness(0, 0, 12, 0),
             Children =
             {
                 new TextBlock { Text = d.Title, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
@@ -240,7 +258,7 @@ public sealed class DownloadsView : UserControl
             });
         }
         row.Children.Add(infoCol);
-        return UiFactory.SurfaceCard(row, padding: 12);
+        return UiFactory.SurfaceCard(row, padding: 14);
     }
 
     private static string FormatEta(long sec)
@@ -254,6 +272,85 @@ public sealed class DownloadsView : UserControl
     }
 }
 
+public sealed class LibraryHubView : UserControl
+{
+    private readonly PrismContainer _container;
+    private readonly AsyncImageService _images;
+    private readonly Action<MediaType, int> _onOpenDetail;
+    private readonly StackPanel _tabBar = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+    private readonly Border _contentHost = new();
+    private string _activeTab;
+
+    public LibraryHubView(
+        PrismContainer container,
+        AsyncImageService images,
+        Action<MediaType, int> onOpenDetail,
+        string initialTab = "bookmarks")
+    {
+        _container = container;
+        _images = images;
+        _onOpenDetail = onOpenDetail;
+        _activeTab = initialTab?.Trim().ToLowerInvariant() switch
+        {
+            "history" => "history",
+            "timetable" => "timetable",
+            _ => "bookmarks"
+        };
+
+        var tabScroller = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            Margin = new Thickness(24, 16, 24, 2),
+            Content = _tabBar
+        };
+
+        var layout = new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,*")
+        };
+        Grid.SetRow(tabScroller, 0);
+        Grid.SetRow(_contentHost, 1);
+        layout.Children.Add(tabScroller);
+        layout.Children.Add(_contentHost);
+        Content = layout;
+
+        SwitchTab(_activeTab);
+    }
+
+    private void SwitchTab(string tabKey)
+    {
+        _activeTab = tabKey;
+        RenderTabs();
+        _contentHost.Child = _activeTab switch
+        {
+            "history" => new BookmarksView(_container, _images, m => _onOpenDetail(m.MediaType, m.Id), BookmarkTypes.History),
+            "timetable" => new TimetableView(_container, _images, _onOpenDetail),
+            _ => new BookmarksView(_container, _images, m => _onOpenDetail(m.MediaType, m.Id), BookmarkTypes.Favorite)
+        };
+    }
+
+    private void RenderTabs()
+    {
+        _tabBar.Children.Clear();
+        var str = Prism.Core.I18n.L10n.Current;
+        var tabs = new[]
+        {
+            ("bookmarks", str.NavBookmarks),
+            ("history", Prism.Core.I18n.L10n.T("История", "Історія", "History")),
+            ("timetable", str.NavTimetable)
+        };
+        foreach (var (key, label) in tabs)
+        {
+            var btn = new Button { Content = label, Classes = { "pill-tab" } };
+            if (_activeTab == key) btn.Classes.Add("accent");
+            var k = key;
+            btn.Click += (_, _) => SwitchTab(k);
+            _tabBar.Children.Add(btn);
+        }
+    }
+}
+
 public sealed class BookmarksView : UserControl
 {
     private readonly PrismContainer _container;
@@ -261,19 +358,29 @@ public sealed class BookmarksView : UserControl
     private readonly Action<MediaItem> _onOpenDetail;
 
     private readonly WrapPanel _grid = new() { Orientation = Orientation.Horizontal };
-    private readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 14) };
+    private readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 6) };
     private readonly Action _bookmarksChangedHandler;
-    private string _activeType = BookmarkTypes.Favorite;
+    private string _activeType;
 
-    public BookmarksView(PrismContainer container, AsyncImageService images, Action<MediaItem> onOpenDetail)
+    public BookmarksView(
+        PrismContainer container,
+        AsyncImageService images,
+        Action<MediaItem> onOpenDetail,
+        string initialCategory = BookmarkTypes.Favorite)
     {
         _container = container;
         _images = images;
         _onOpenDetail = onOpenDetail;
+        _activeType = string.IsNullOrWhiteSpace(initialCategory) ? BookmarkTypes.Favorite : initialCategory;
 
         RenderCategoryTabs();
 
-        var clearHistBtn = new Button { Content = Prism.Core.I18n.L10n.T("Очистить категорию", "Очистити категорію", "Clear category") };
+        var clearHistBtn = new Button
+        {
+            Content = UiFactory.IconButtonContent(
+                UiFactory.Icons.Close,
+                Prism.Core.I18n.L10n.T("Очистить категорию", "Очистити категорію", "Clear category"))
+        };
         clearHistBtn.Click += async (_, _) =>
         {
             await _container.Database.ClearBookmarksByTypeAsync(_activeType);
@@ -289,14 +396,20 @@ public sealed class BookmarksView : UserControl
 
         Content = new ScrollViewer
         {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             Content = new StackPanel
             {
                 Margin = new Thickness(24, 18, 24, 32),
-                Spacing = 12,
+                Spacing = 14,
                 Children =
                 {
                     headerDock,
-                    new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, Content = _tabs },
+                    new ScrollViewer
+                    {
+                        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden,
+                        VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                        Content = _tabs
+                    },
                     _grid
                 }
             }
@@ -336,7 +449,7 @@ public sealed class BookmarksView : UserControl
             foreach (var it in items)
             {
                 var card = UiFactory.CreateMediaCard(it, s, _images, _onOpenDetail);
-                card.Margin = new Thickness(6);
+                card.Margin = new Thickness(7);
                 _grid.Children.Add(card);
             }
         });
@@ -347,7 +460,7 @@ public sealed class MyTorrentsView : UserControl
 {
     private readonly PrismContainer _container;
     private readonly Action<string, string, PlaybackQueueContext> _onPlay;
-    private readonly StackPanel _list = new() { Spacing = 8 };
+    private readonly StackPanel _list = new() { Spacing = 10 };
     private readonly TextBlock _status = new() { Opacity = 0.8 };
 
     public MyTorrentsView(PrismContainer container, Action<string, string, PlaybackQueueContext> onPlay)
@@ -355,18 +468,19 @@ public sealed class MyTorrentsView : UserControl
         _container = container;
         _onPlay = onPlay;
 
-        var refreshBtn = new Button { Content = Prism.Core.I18n.L10n.T("↻ Обновить", "↻ Оновити", "↻ Refresh") };
+        var refreshBtn = new Button { Content = Prism.Core.I18n.L10n.T("Обновить", "Оновити", "Refresh") };
         refreshBtn.Click += (_, _) => _ = LoadAsync();
 
         Content = new ScrollViewer
         {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             Content = new StackPanel
             {
-                Margin = new Thickness(24, 16),
-                Spacing = 12,
+                Margin = new Thickness(24, 18, 24, 32),
+                Spacing = 14,
                 Children =
                 {
-                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { new TextBlock { Text = Prism.Core.I18n.L10n.T("Мои торренты (TorrServer)", "Мої торенти (TorrServer)", "My Torrents (TorrServer)"), FontSize = 22, FontWeight = FontWeight.SemiBold }, refreshBtn } },
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { new TextBlock { Text = Prism.Core.I18n.L10n.T("Мои торренты (TorrServer)", "Мої торенти (TorrServer)", "My Torrents (TorrServer)"), FontSize = 22, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center }, refreshBtn } },
                     _status,
                     _list
                 }
@@ -388,8 +502,12 @@ public sealed class MyTorrentsView : UserControl
                 : Prism.Core.I18n.L10n.T($"Раздач в TorrServer: {items.Count}", $"Роздач у TorrServer: {items.Count}", $"Torrents in TorrServer: {items.Count}");
             foreach (var torr in items)
             {
-                var playBtn = new Button { Content = Prism.Core.I18n.L10n.T("Файлы / Смотреть", "Файли / Дивитися", "Files / Watch"), Classes = { "accent" } };
-                var dropBtn = new Button { Content = Prism.Core.I18n.L10n.Current.Delete };
+                var playBtn = new Button
+                {
+                    Content = UiFactory.IconButtonContent(UiFactory.Icons.Play, Prism.Core.I18n.L10n.T("Файлы / Смотреть", "Файли / Дивитися", "Files / Watch")),
+                    Classes = { "accent" }
+                };
+                var dropBtn = new Button { Content = UiFactory.IconButtonContent(UiFactory.Icons.Close, Prism.Core.I18n.L10n.Current.Delete) };
                 var t = torr;
                 playBtn.Click += async (_, _) =>
                 {
@@ -402,18 +520,19 @@ public sealed class MyTorrentsView : UserControl
                 dropBtn.Click += async (_, _) => { await _container.TorrServer.DropTorrentAsync(t.Hash); await LoadAsync(); };
 
                 var row = new DockPanel { LastChildFill = true };
-                var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { playBtn, dropBtn } };
+                var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { playBtn, dropBtn } };
                 DockPanel.SetDock(right, Dock.Right);
                 row.Children.Add(right);
                 row.Children.Add(new StackPanel
                 {
+                    Margin = new Thickness(0, 0, 12, 0),
                     Children =
                     {
                         new TextBlock { Text = t.Title, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
                         new TextBlock { Text = Prism.Core.I18n.L10n.T($"{TorrentTitleParser.FormatBytes(t.TorrentSize)} • Файлов: {t.Files.Count}", $"{TorrentTitleParser.FormatBytes(t.TorrentSize)} • Файлів: {t.Files.Count}", $"{TorrentTitleParser.FormatBytes(t.TorrentSize)} • Files: {t.Files.Count}"), FontSize = 12, Opacity = 0.7 }
                     }
                 });
-                _list.Children.Add(UiFactory.SurfaceCard(row, padding: 12));
+                _list.Children.Add(UiFactory.SurfaceCard(row, padding: 14));
             }
         });
     }
@@ -931,7 +1050,7 @@ public sealed class TimetableView : UserControl
 
         var refreshBtn = new Button
         {
-            Content = Prism.Core.I18n.L10n.T("↻ Обновить", "↻ Оновити", "↻ Refresh"),
+            Content = Prism.Core.I18n.L10n.T("Обновить", "Оновити", "Refresh"),
             Classes = { "accent" }
         };
         refreshBtn.Click += (_, _) => _ = LoadAsync(forceRefresh: true);
@@ -944,10 +1063,11 @@ public sealed class TimetableView : UserControl
 
         Content = new ScrollViewer
         {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             Content = new StackPanel
             {
                 Margin = new Thickness(24, 18, 24, 32),
-                Spacing = 12,
+                Spacing = 14,
                 Children =
                 {
                     headerDock,
@@ -1032,7 +1152,7 @@ public sealed class TimetableView : UserControl
                     Margin = new Thickness(0, 4, 0, 2)
                 };
 
-                var cardsStack = new StackPanel { Spacing = 8 };
+                var cardsStack = new StackPanel { Spacing = 10 };
                 foreach (var entry in group)
                 {
                     cardsStack.Children.Add(BuildEpisodeCard(entry, s));
@@ -1114,7 +1234,7 @@ public sealed class TimetableView : UserControl
         row.Children.Add(infoStack);
         row.Children.Add(dateBadge);
 
-        var card = UiFactory.SurfaceCard(row, cornerRadius: 12, padding: 10);
+        var card = UiFactory.SurfaceCard(row, cornerRadius: 12, padding: 12);
         var e = entry;
         var btn = new Button
         {

@@ -21,6 +21,55 @@ public sealed record LabeledOption<T>(T Value, string Label)
 
 public static class UiFactory
 {
+    public static class Icons
+    {
+        public const string Play = "M8 5.5C8 4.68 8.9 4.18 9.6 4.62L19.8 11.12C20.45 11.53 20.45 12.47 19.8 12.88L9.6 19.38C8.9 19.82 8 19.32 8 18.5V5.5Z";
+        public const string Download = "M12 3C12.55 3 13 3.45 13 4V12.59L15.79 9.8C16.18 9.41 16.82 9.41 17.21 9.8C17.6 10.19 17.6 10.82 17.21 11.21L12.71 15.71C12.32 16.1 11.68 16.1 11.29 15.71L6.79 11.21C6.4 10.82 6.4 10.19 6.79 9.8C7.18 9.41 7.82 9.41 8.21 9.8L11 12.59V4C11 3.45 11.45 3 12 3ZM5 18C4.45 18 4 18.45 4 19C4 19.55 4.45 20 5 20H19C19.55 20 20 19.55 20 19C20 18.45 19.55 18 19 18H5Z";
+        public const string Sparkles = "M12 2L14.2 8.2L20.5 10.5L14.2 12.8L12 19L9.8 12.8L3.5 10.5L9.8 8.2L12 2ZM19 15L20 17.5L22.5 18.5L20 19.5L19 22L18 19.5L15.5 18.5L18 17.5L19 15ZM5 2L5.8 4.2L8 5L5.8 5.8L5 8L4.2 5.8L2 5L4.2 4.2L5 2Z";
+        public const string Back = "M19 11H7.83L12.71 6.12C13.1 5.73 13.1 5.1 12.71 4.71C12.32 4.32 11.69 4.32 11.3 4.71L4.71 11.3C4.32 11.69 4.32 12.32 4.71 12.71L11.3 19.3C11.69 19.69 12.32 19.69 12.71 19.3C13.1 18.91 13.1 18.28 12.71 17.89L7.83 13H19C19.55 13 20 12.55 20 12C20 11.45 19.55 11 19 11Z";
+        public const string ChevronLeft = "M15.41 6.41C15.8 6.02 15.8 5.39 15.41 5C15.02 4.61 14.39 4.61 14 5L7.71 11.29C7.32 11.68 7.32 12.31 7.71 12.7L14 19C14.39 19.39 15.02 19.39 15.41 19C15.8 18.61 15.8 17.98 15.41 17.59L9.83 12L15.41 6.41Z";
+        public const string ChevronRight = "M8.59 6.41C8.2 6.02 8.2 5.39 8.59 5C8.98 4.61 9.61 4.61 10 5L16.29 11.29C16.68 11.68 16.68 12.31 16.29 12.7L10 19C9.61 19.39 8.98 19.39 8.59 19C8.2 18.61 8.2 17.98 8.59 17.59L14.17 12L8.59 6.41Z";
+        public const string Check = "M9.29 16.29L4.7 11.7C4.31 11.31 4.31 10.68 4.7 10.29C5.09 9.9 5.72 9.9 6.11 10.29L10 14.17L17.88 6.29C18.27 5.9 18.9 5.9 19.29 6.29C19.68 6.68 19.68 7.31 19.29 7.7L10.7 16.29C10.32 16.68 9.68 16.68 9.29 16.29Z";
+        public const string External = "M14 3C13.45 3 13 3.45 13 4C13 4.55 13.45 5 14 5H17.59L9.29 13.29C8.9 13.68 8.9 14.31 9.29 14.7C9.68 15.09 10.31 15.09 10.7 14.7L19 6.41V10C19 10.55 19.45 11 20 11C20.55 11 21 10.55 21 10V4C21 3.45 20.55 3 20 3H14ZM5 5C3.9 5 3 5.9 3 7V19C3 20.1 3.9 21 5 21H17C18.1 21 19 20.1 19 19V14C19 13.45 18.55 13 18 13C17.45 13 17 13.45 17 14V19H5V7H10C10.55 7 11 6.55 11 6C11 5.45 10.55 5 10 5H5Z";
+        public const string Bookmark = "M6 3C4.9 3 4 3.9 4 5V20.2C4 20.99 4.88 21.46 5.54 21.02L12 16.7L18.46 21.02C19.12 21.46 20 20.99 20 20.2V5C20 3.9 19.1 3 18 3H6Z";
+        public const string Tv = "M4 4C2.9 4 2 4.9 2 6V16C2 17.1 2.9 18 4 18H9V20H7C6.45 20 6 20.45 6 21C6 21.55 6.45 22 7 22H17C17.55 22 18 21.55 18 21C18 20.45 17.55 20 17 20H15V18H20C21.1 18 22 17.1 22 16V6C22 4.9 21.1 4 20 4H4ZM4 6H20V16H4V6Z";
+        public const string Movie = "M4 4C2.9 4 2 4.9 2 6V18C2 19.1 2.9 20 4 20H20C21.1 20 22 19.1 22 18V6C22 4.9 21.1 4 20 4H18L19.5 7H16.5L15 4H13L14.5 7H11.5L10 4H8L9.5 7H6.5L5 4H4ZM4 9H20V18H4V9Z";
+        public const string Close = "M18.3 5.71C17.91 5.32 17.28 5.32 16.89 5.71L12 10.59L7.11 5.7C6.72 5.31 6.09 5.31 5.7 5.7C5.31 6.09 5.31 6.72 5.7 7.11L10.59 12L5.7 16.89C5.31 17.28 5.31 17.91 5.7 18.3C6.09 18.69 6.72 18.69 7.11 18.3L12 13.41L16.89 18.3C17.28 18.69 17.91 18.69 18.3 18.3C18.69 17.91 18.69 17.28 18.3 16.89L13.41 12L18.3 7.11C18.68 6.73 18.68 6.09 18.3 5.71Z";
+    }
+
+    public static PathIcon VectorIcon(string pathData, double size = 15, IBrush? brush = null)
+    {
+        var icon = new PathIcon
+        {
+            Data = Geometry.Parse(pathData),
+            Width = size,
+            Height = size,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        if (brush is not null)
+        {
+            icon.Foreground = brush;
+        }
+        return icon;
+    }
+
+    public static StackPanel IconButtonContent(string pathData, string label, double iconSize = 14, double spacing = 7) => new()
+    {
+        Orientation = Orientation.Horizontal,
+        Spacing = spacing,
+        VerticalAlignment = VerticalAlignment.Center,
+        Children =
+        {
+            VectorIcon(pathData, iconSize),
+            new TextBlock
+            {
+                Text = label,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        }
+    };
+
     public static Button CreateMediaCard(
         MediaItem item,
         AppSettings settings,
@@ -117,6 +166,166 @@ public static class UiFactory
         return btn;
     }
 
+    public static Button CreateWideMediaCard(
+        MediaItem item,
+        int progressPercent,
+        AppSettings settings,
+        AsyncImageService images,
+        Action<MediaItem> onClick,
+        int width = 268)
+    {
+        var height = Math.Round(width * 9.0 / 16.0);
+        var clampedPct = Math.Clamp(progressPercent, 0, 100);
+
+        var img = new Image
+        {
+            Width = width,
+            Height = height,
+            Stretch = Stretch.UniformToFill
+        };
+        var thumbUrl = TmdbApi.ImageUrl(item.BackdropPath ?? item.PosterPath, "w500", settings);
+        images.Bind(img, thumbUrl, 500);
+
+        var bottomScrim = new Border
+        {
+            Background = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0.5, 0.25, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0.5, 1.0, RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(Color.Parse("#000B0C10"), 0.0),
+                    new GradientStop(Color.Parse("#D90B0C10"), 1.0)
+                }
+            }
+        };
+
+        var imgBox = new Grid
+        {
+            Width = width,
+            Height = height,
+            ClipToBounds = true,
+            Children = { img, bottomScrim }
+        };
+
+        if (clampedPct > 0)
+        {
+            imgBox.Children.Add(new Border
+            {
+                Child = Badge($"{clampedPct}%", "#D911131A", "#F5B841"),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(8)
+            });
+        }
+        else if (item.VoteAverage > 0.1)
+        {
+            imgBox.Children.Add(new Border
+            {
+                Child = Badge($"★ {item.VoteAverage:0.0}", "#D911131A", "#F5B841"),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(8)
+            });
+        }
+
+        imgBox.Children.Add(new Border
+        {
+            Width = 28,
+            Height = 28,
+            CornerRadius = new CornerRadius(14),
+            Background = new SolidColorBrush(Color.Parse("#CC0B0C10")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#44FFFFFF")),
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(8, 0, 0, clampedPct > 0 ? 11 : 8),
+            Child = VectorIcon(Icons.Play, 11, Brushes.White)
+        });
+
+        if (clampedPct > 0)
+        {
+            var fillWidth = width * (clampedPct / 100.0);
+            var track = new Grid
+            {
+                Height = 3.5,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Background = new SolidColorBrush(Color.Parse("#38FFFFFF")),
+                Children =
+                {
+                    new Border
+                    {
+                        Height = 3.5,
+                        Width = fillWidth,
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                        Background = new SolidColorBrush(Color.Parse("#F5B841"))
+                    }
+                }
+            };
+            imgBox.Children.Add(track);
+        }
+
+        var roundedImg = new Border
+        {
+            CornerRadius = new CornerRadius(10),
+            ClipToBounds = true,
+            BorderBrush = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            Background = new SolidColorBrush(Color.Parse("#181B24")),
+            Child = imgBox
+        };
+        roundedImg.Classes.Add("card-frame");
+
+        var titleBlock = new TextBlock
+        {
+            Text = item.Title,
+            FontWeight = FontWeight.SemiBold,
+            FontSize = 13.5,
+            MaxLines = 1,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        var kindLabel = item.MediaType == MediaType.Tv
+            ? Prism.Core.I18n.L10n.T("Сериал", "Серіал", "TV")
+            : Prism.Core.I18n.L10n.T("Фильм", "Фільм", "Movie");
+        var subText = string.IsNullOrWhiteSpace(item.Year)
+            ? kindLabel
+            : $"{item.Year} • {kindLabel}";
+        if (clampedPct > 0)
+            subText = $"{subText} • {clampedPct}%";
+
+        var subBlock = new TextBlock
+        {
+            Text = subText,
+            FontSize = 11.5,
+            Opacity = 0.65,
+            MaxLines = 1,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        var root = new StackPanel
+        {
+            Width = width,
+            Spacing = 6,
+            Children = { roundedImg, titleBlock, subBlock }
+        };
+
+        var btn = new Button
+        {
+            Content = root,
+            Padding = new Thickness(4),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Top,
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+        };
+        btn.Classes.Add("accent-card");
+        btn.Classes.Add("wide-card");
+        btn.Click += (_, _) => onClick(item);
+        return btn;
+    }
+
     public static Border Badge(string text, string bgHex, string fgHex = "#FFFFFF") => new()
     {
         Background = new SolidColorBrush(Color.Parse(bgHex)),
@@ -195,7 +404,7 @@ public static class UiFactory
         {
             Orientation = Orientation.Horizontal,
             Spacing = 14,
-            Margin = new Thickness(0, 2, 0, 18) // Reserve clearance so scrollbar never cuts card year text
+            Margin = new Thickness(0, 2, 0, 10)
         };
         foreach (var item in items)
         {
@@ -204,13 +413,30 @@ public static class UiFactory
 
         var scroller = new ScrollViewer
         {
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Content = rowPanel
         };
 
-        var prevBtn = new Button { Content = "‹", Width = 30, Height = 28, Padding = new Thickness(0), CornerRadius = new CornerRadius(6) };
-        var nextBtn = new Button { Content = "›", Width = 30, Height = 28, Padding = new Thickness(0), CornerRadius = new CornerRadius(6) };
+        var navChromeBg = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
+        var prevBtn = new Button
+        {
+            Content = VectorIcon(Icons.ChevronLeft, 13),
+            Width = 30,
+            Height = 28,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(14),
+            Background = navChromeBg
+        };
+        var nextBtn = new Button
+        {
+            Content = VectorIcon(Icons.ChevronRight, 13),
+            Width = 30,
+            Height = 28,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(14),
+            Background = navChromeBg
+        };
         prevBtn.Click += (_, _) => SmoothScrollHorizontal(scroller, Math.Max(0, scroller.Offset.X - 560));
         nextBtn.Click += (_, _) => SmoothScrollHorizontal(scroller, scroller.Offset.X + 560);
 
@@ -224,6 +450,87 @@ public static class UiFactory
         {
             var moreBtn = new Button { Content = Prism.Core.I18n.L10n.T("Ещё →", "Ще →", "More →"), Padding = new Thickness(12, 4) };
             moreBtn.Click += (_, _) => onMoreClick();
+            rightActions.Children.Add(moreBtn);
+        }
+
+        var header = new DockPanel { LastChildFill = false };
+        var titleTxt = new TextBlock
+        {
+            Text = title,
+            FontSize = 19,
+            FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        DockPanel.SetDock(titleTxt, Dock.Left);
+        DockPanel.SetDock(rightActions, Dock.Right);
+        header.Children.Add(titleTxt);
+        header.Children.Add(rightActions);
+
+        return new StackPanel
+        {
+            Spacing = 10,
+            Children = { header, scroller }
+        };
+    }
+
+    public static Control BuildWideCarousel(
+        string title,
+        IReadOnlyList<(MediaItem Item, int ProgressPercent)> items,
+        AppSettings settings,
+        AsyncImageService images,
+        Action<MediaItem> onClick,
+        Action? onMore = null)
+    {
+        var rowPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 14,
+            Margin = new Thickness(0, 2, 0, 10)
+        };
+        foreach (var (item, progress) in items)
+        {
+            rowPanel.Children.Add(CreateWideMediaCard(item, progress, settings, images, onClick));
+        }
+
+        var scroller = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = rowPanel
+        };
+
+        var navChromeBg = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
+        var prevBtn = new Button
+        {
+            Content = VectorIcon(Icons.ChevronLeft, 13),
+            Width = 30,
+            Height = 28,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(14),
+            Background = navChromeBg
+        };
+        var nextBtn = new Button
+        {
+            Content = VectorIcon(Icons.ChevronRight, 13),
+            Width = 30,
+            Height = 28,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(14),
+            Background = navChromeBg
+        };
+        prevBtn.Click += (_, _) => SmoothScrollHorizontal(scroller, Math.Max(0, scroller.Offset.X - 580));
+        nextBtn.Click += (_, _) => SmoothScrollHorizontal(scroller, scroller.Offset.X + 580);
+
+        var rightActions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children = { prevBtn, nextBtn }
+        };
+        if (onMore is not null)
+        {
+            var moreBtn = new Button { Content = Prism.Core.I18n.L10n.T("Ещё →", "Ще →", "More →"), Padding = new Thickness(12, 4) };
+            moreBtn.Click += (_, _) => onMore();
             rightActions.Children.Add(moreBtn);
         }
 

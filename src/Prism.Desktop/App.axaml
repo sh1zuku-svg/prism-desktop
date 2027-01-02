@@ -45,9 +45,43 @@
       <Setter Property="BorderBrush" Value="#CCFFFFFF" />
     </Style>
 
+    <Style Selector="Button.wide-card">
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut" />
+          <DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.wide-card:pointerover">
+      <Setter Property="RenderTransform" Value="scale(1.028)" />
+      <Setter Property="Opacity" Value="0.98" />
+    </Style>
+    <Style Selector="Button.wide-card:pressed">
+      <Setter Property="RenderTransform" Value="scale(0.985)" />
+    </Style>
+    <Style Selector="Button.wide-card Border.card-frame">
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.22" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.wide-card:pointerover Border.card-frame">
+      <Setter Property="BorderBrush" Value="#CCFFFFFF" />
+    </Style>
+
     <Style Selector="Button.pill-tab">
       <Setter Property="CornerRadius" Value="16" />
       <Setter Property="Padding" Value="14,6" />
+    </Style>
+
+    <Style Selector="Border.pill-chip">
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="Background" Value="#1EFFFFFF" />
+      <Setter Property="BorderBrush" Value="#2AFFFFFF" />
+      <Setter Property="BorderThickness" Value="1" />
     </Style>
 
     <Style Selector="Slider.player-seek /template/ Track">

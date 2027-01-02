@@ -102,7 +102,7 @@ public sealed class MainWindow : AppWindow
 
         _backBtn = new Button
         {
-            Content = "←",
+            Content = UiFactory.VectorIcon(UiFactory.Icons.Back, 15),
             Width = 34,
             Height = 30,
             Padding = new Thickness(0),
@@ -153,8 +153,7 @@ public sealed class MainWindow : AppWindow
         var navCatalog = new NavigationViewItem { Content = s0.NavCatalog, Tag = "catalog", IconSource = new SymbolIconSource { Symbol = Symbol.Library } };
         var navSearch = new NavigationViewItem { Content = s0.NavSearch, Tag = "search", IconSource = new SymbolIconSource { Symbol = Symbol.Find } };
         var navTorrents = new NavigationViewItem { Content = s0.WatchTorrents, Tag = "torrents", IconSource = new SymbolIconSource { Symbol = Symbol.Download } };
-        var navBookmarks = new NavigationViewItem { Content = s0.NavBookmarks, Tag = "bookmarks", IconSource = new SymbolIconSource { Symbol = Symbol.Bookmark } };
-        var navTimetable = new NavigationViewItem { Content = s0.NavTimetable, Tag = "timetable", IconSource = new SymbolIconSource { Symbol = Symbol.Calendar } };
+        var navLibrary = new NavigationViewItem { Content = Prism.Core.I18n.L10n.T("Библиотека", "Бібліотека", "Library"), Tag = "library", IconSource = new SymbolIconSource { Symbol = Symbol.Bookmarks } };
         var navDownloads = new NavigationViewItem
         {
             Content = s0.NavDownloads,
@@ -176,8 +175,7 @@ public sealed class MainWindow : AppWindow
             navCatalog.Content = cur.NavCatalog;
             navSearch.Content = cur.NavSearch;
             navTorrents.Content = cur.WatchTorrents;
-            navBookmarks.Content = cur.NavBookmarks;
-            navTimetable.Content = cur.NavTimetable;
+            navLibrary.Content = Prism.Core.I18n.L10n.T("Библиотека", "Бібліотека", "Library");
             navDownloads.Content = cur.NavDownloads;
             navPlugins.Content = Prism.Core.I18n.L10n.T("Плагины", "Плагіни", "Plugins");
             navAccount.Content = cur.NavAccount;
@@ -204,8 +202,7 @@ public sealed class MainWindow : AppWindow
         _nav.MenuItems.Add(navCatalog);
         _nav.MenuItems.Add(navSearch);
         _nav.MenuItems.Add(navTorrents);
-        _nav.MenuItems.Add(navBookmarks);
-        _nav.MenuItems.Add(navTimetable);
+        _nav.MenuItems.Add(navLibrary);
         _nav.MenuItems.Add(navDownloads);
         _nav.MenuItems.Add(navMyTorrents);
         _nav.MenuItems.Add(navPlugins);
@@ -481,11 +478,12 @@ public sealed class MainWindow : AppWindow
             case "torrents":
                 NavigateTo(() => CreateTorrentsView(null, ""), pushBack: false, navTag: "torrents");
                 break;
+            case "library":
             case "bookmarks":
-                NavigateTo(() => new BookmarksView(_c, _images, OpenDetail), pushBack: false, navTag: "bookmarks");
+                NavigateTo(() => new LibraryHubView(_c, _images, OpenDetailById, "bookmarks"), pushBack: false, navTag: "library");
                 break;
             case "timetable":
-                NavigateTo(() => new TimetableView(_c, _images, OpenDetailById), pushBack: false, navTag: "timetable");
+                NavigateTo(() => new LibraryHubView(_c, _images, OpenDetailById, "timetable"), pushBack: false, navTag: "library");
                 break;
             case "downloads":
                 NavigateTo(() => new DownloadsView(_c, _images, OpenDetailById, OpenPlayer), pushBack: false, navTag: "downloads");

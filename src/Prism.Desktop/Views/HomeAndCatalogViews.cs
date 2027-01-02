@@ -23,13 +23,13 @@ public sealed class HomeView : UserControl
     private readonly Action<MediaItem> _onQuickDownload;
     private readonly Action<MediaItem> _onHeroTorrents;
 
-    private readonly StackPanel _rowsPanel = new() { Spacing = 22, Margin = new Thickness(24, 14, 24, 36) };
-    private readonly ProgressBar _loadingBar = new() { IsIndeterminate = true, Height = 3, Margin = new Thickness(24, 8, 24, 0) };
+    private readonly StackPanel _rowsPanel = new() { Spacing = 22, Margin = new Thickness(24, 16, 24, 36) };
+    private readonly ProgressBar _loadingBar = new() { IsIndeterminate = true, Height = 3, Margin = new Thickness(24, 8, 24, 4) };
     private readonly Border _heroHost = new();
-    private readonly Border _moodBarHost = new();
     private readonly Action _pluginChangedHandler;
 
     private IReadOnlyList<ContentRow> _coreRows = Array.Empty<ContentRow>();
+    private List<(MediaItem Item, int ProgressPercent)> _continueItems = new();
     private List<MediaItem> _heroItems = new();
     private int _heroIndex;
 
@@ -50,12 +50,10 @@ public sealed class HomeView : UserControl
         _onQuickDownload = onQuickDownload;
         _onHeroTorrents = onHeroTorrents;
 
-        BuildMoodActionBar();
-
         var contentStack = new StackPanel
         {
-            Spacing = 12,
-            Children = { _loadingBar, _heroHost, _moodBarHost, _rowsPanel }
+            Spacing = 0,
+            Children = { _loadingBar, _heroHost, _rowsPanel }
         };
         Content = new ScrollViewer
         {
@@ -70,49 +68,20 @@ public sealed class HomeView : UserControl
         _ = LoadAsync();
     }
 
-    private void BuildMoodActionBar()
+    private Button BuildMoodTriggerButton()
     {
-        var moodBtn = new Button
+        var btn = new Button
         {
-            Content = $"🎲  {Prism.Core.I18n.L10n.Current.MoodPickerTitle}",
-            Classes = { "accent" },
-            Padding = new Thickness(16, 8),
-            VerticalAlignment = VerticalAlignment.Center
+            Content = UiFactory.IconButtonContent(UiFactory.Icons.Sparkles, Prism.Core.I18n.L10n.Current.MoodPickerTitle),
+            Background = new SolidColorBrush(Color.Parse("#22F5B841")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#66F5B841")),
+            BorderThickness = new Thickness(1),
+            Foreground = new SolidColorBrush(Color.Parse("#F5B841")),
+            Padding = new Thickness(14, 8),
+            CornerRadius = new CornerRadius(18)
         };
-        moodBtn.Click += (_, _) => _ = ShowMoodPickerAsync();
-
-        var leftText = new StackPanel
-        {
-            Spacing = 2,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children =
-            {
-                new TextBlock
-                {
-                    Text = Prism.Core.I18n.L10n.Current.MoodPickerTitle,
-                    FontSize = 15,
-                    FontWeight = FontWeight.SemiBold
-                },
-                new TextBlock
-                {
-                    Text = Prism.Core.I18n.L10n.T(
-                        "Подберём случайный фильм или сериал по настроению, рейтингу и источнику",
-                        "Підберемо випадковий фільм або серіал за настроєм, рейтингом та джерелом",
-                        "Let us pick a movie or series by mood, rating, and source"),
-                    FontSize = 12,
-                    Opacity = 0.72,
-                    TextWrapping = TextWrapping.Wrap
-                }
-            }
-        };
-
-        var barDock = new DockPanel { LastChildFill = true };
-        DockPanel.SetDock(moodBtn, Dock.Right);
-        barDock.Children.Add(moodBtn);
-        barDock.Children.Add(leftText);
-
-        _moodBarHost.Margin = new Thickness(24, 2, 24, 0);
-        _moodBarHost.Child = UiFactory.SurfaceCard(barDock, cornerRadius: 12, padding: 14);
+        btn.Click += (_, _) => _ = ShowMoodPickerAsync();
+        return btn;
     }
 
     private async Task ShowMoodPickerAsync()
@@ -135,7 +104,7 @@ public sealed class HomeView : UserControl
 
         var spinBtn = new Button
         {
-            Content = $"🎲  {str.MoodSpin}",
+            Content = UiFactory.IconButtonContent(UiFactory.Icons.Sparkles, str.MoodSpin),
             Classes = { "accent" },
             Padding = new Thickness(16, 8)
         };
@@ -148,7 +117,7 @@ public sealed class HomeView : UserControl
 
         var dialog = new ContentDialog
         {
-            Title = $"🎲  {str.MoodPickerTitle}",
+            Title = str.MoodPickerTitle,
             CloseButtonText = str.Close
         };
 
@@ -365,7 +334,7 @@ public sealed class HomeView : UserControl
                 if (picked is not null)
                 {
                     seenIds.Add(picked.Id);
-                    spinBtn.Content = $"🎲  {str.MoodSpinAgain}";
+                    spinBtn.Content = UiFactory.IconButtonContent(UiFactory.Icons.Sparkles, str.MoodSpinAgain);
                     RenderResult(picked);
                 }
                 else
@@ -454,17 +423,16 @@ public sealed class HomeView : UserControl
                 : await _container.Tmdb.LoadHomeRowsAsync(isChild);
 
             var continueItems = (await _container.Repository.GetContinueWatchingAsync(12))
-                .Select(x => x.Item)
-                .ToList();
+                .Select(x => (x.Item, ProgressPercent: Math.Clamp(x.Timeline.Percent, 0, 100)));
             var history = (await _container.Database.GetBookmarksAsync(BookmarkTypes.History))
-                .Select(b => b.ToMediaItem())
-                .Take(16)
-                .ToList();
-            var continueRow = continueItems
+                .Select(b => (Item: b.ToMediaItem(), ProgressPercent: 0))
+                .Take(16);
+            _continueItems = continueItems
                 .Concat(history)
-                .DistinctBy(m => m.Id)
+                .DistinctBy(x => x.Item.Id)
                 .Take(16)
                 .ToList();
+            var continueRow = _continueItems.Select(x => x.Item).ToList();
 
             var merged = new List<ContentRow>();
             if (continueRow.Count > 0)
@@ -506,12 +474,21 @@ public sealed class HomeView : UserControl
     {
         if (hero is null)
         {
-            _heroHost.Child = null;
+            _heroHost.Child = new Border
+            {
+                Margin = new Thickness(24, 14, 24, 0),
+                Child = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 10,
+                    Children = { BuildMoodTriggerButton() }
+                }
+            };
             return;
         }
         var s = _container.SettingsRepo.CurrentSettings;
         var backdropUrl = TmdbApi.ImageUrl(hero.BackdropPath ?? hero.PosterPath, "w1280", s);
-        var bgImg = new Image { Height = 320, Stretch = Stretch.UniformToFill, Opacity = 0.8 };
+        var bgImg = new Image { Height = 368, Stretch = Stretch.UniformToFill, Opacity = 0.85 };
         _images.Bind(bgImg, backdropUrl, 1280);
 
         var posterUrl = TmdbApi.ImageUrl(hero.PosterPath, "w342", s);
@@ -524,17 +501,38 @@ public sealed class HomeView : UserControl
             BorderBrush = new SolidColorBrush(Color.FromArgb(65, 255, 255, 255)),
             BorderThickness = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Center,
+            BoxShadow = new BoxShadows(new BoxShadow
+            {
+                Blur = 24,
+                Spread = 2,
+                OffsetX = 0,
+                OffsetY = 8,
+                Color = Color.FromArgb(145, 0, 0, 0)
+            }),
             Child = posterImg
         };
 
-        var openBtn = new Button { Content = Prism.Core.I18n.L10n.T("▶  Подробнее / Смотреть", "▶  Докладніше / Дивитися", "▶  Details / Watch"), Classes = { "accent" }, Padding = new Thickness(16, 8) };
+        var openBtn = new Button
+        {
+            Content = UiFactory.IconButtonContent(
+                UiFactory.Icons.Play,
+                Prism.Core.I18n.L10n.T("Подробнее / Смотреть", "Докладніше / Дивитися", "Details / Watch")),
+            Classes = { "accent" },
+            Padding = new Thickness(16, 8)
+        };
         openBtn.Click += (_, _) => _onOpenDetail(hero);
 
         var torrBtn = new Button { Content = Prism.Core.I18n.L10n.Current.WatchTorrents, Padding = new Thickness(14, 8) };
         torrBtn.Click += (_, _) => _onHeroTorrents(hero);
 
-        var dlBtn = new Button { Content = $"⬇ {Prism.Core.I18n.L10n.Current.DownloadSelected}", Padding = new Thickness(14, 8) };
+        var dlBtn = new Button
+        {
+            Content = UiFactory.IconButtonContent(UiFactory.Icons.Download, Prism.Core.I18n.L10n.Current.DownloadSelected),
+            Padding = new Thickness(14, 8)
+        };
         dlBtn.Click += (_, _) => _onQuickDownload(hero);
+
+        var moodBtn = BuildMoodTriggerButton();
 
         var badgesRow = new StackPanel
         {
@@ -555,13 +553,13 @@ public sealed class HomeView : UserControl
             Orientation = Orientation.Horizontal,
             Spacing = 10,
             Margin = new Thickness(0, 6, 0, 0),
-            Children = { openBtn, torrBtn, dlBtn }
+            Children = { openBtn, torrBtn, dlBtn, moodBtn }
         };
 
         if (_heroItems.Count > 1)
         {
-            var prevHero = new Button { Content = "‹", Width = 32, Height = 32, Padding = new Thickness(0) };
-            var nextHero = new Button { Content = "›", Width = 32, Height = 32, Padding = new Thickness(0) };
+            var prevHero = new Button { Content = UiFactory.VectorIcon(UiFactory.Icons.ChevronLeft, 13), Width = 32, Height = 32, Padding = new Thickness(0) };
+            var nextHero = new Button { Content = UiFactory.VectorIcon(UiFactory.Icons.ChevronRight, 13), Width = 32, Height = 32, Padding = new Thickness(0) };
             prevHero.Click += (_, _) =>
             {
                 _heroIndex = (_heroIndex - 1 + _heroItems.Count) % _heroItems.Count;
@@ -616,9 +614,9 @@ public sealed class HomeView : UserControl
                 EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
                 GradientStops =
                 {
-                    new GradientStop(Color.Parse("#F50C0F16"), 0.0),
-                    new GradientStop(Color.Parse("#CC0C0F16"), 0.45),
-                    new GradientStop(Color.Parse("#440C0F16"), 1.0)
+                    new GradientStop(Color.Parse("#F50B0C10"), 0.0),
+                    new GradientStop(Color.Parse("#B80B0C10"), 0.48),
+                    new GradientStop(Color.Parse("#280B0C10"), 1.0)
                 }
             }
         };
@@ -630,21 +628,21 @@ public sealed class HomeView : UserControl
                 EndPoint = new RelativePoint(0.5, 1, RelativeUnit.Relative),
                 GradientStops =
                 {
-                    new GradientStop(Color.Parse("#110C0F16"), 0.0),
-                    new GradientStop(Color.Parse("#EC0C0F16"), 1.0)
+                    new GradientStop(Color.Parse("#000B0C10"), 0.0),
+                    new GradientStop(Color.Parse("#880B0C10"), 0.62),
+                    new GradientStop(Color.Parse("#FF0B0C10"), 1.0)
                 }
             }
         };
 
         _heroHost.Child = new Border
         {
-            Margin = new Thickness(24, 6, 24, 0),
-            CornerRadius = new CornerRadius(14),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
-            BorderThickness = new Thickness(1),
+            Margin = new Thickness(0),
+            CornerRadius = new CornerRadius(0),
+            BorderThickness = new Thickness(0),
             ClipToBounds = true,
-            Height = 320,
-            Background = new SolidColorBrush(Color.Parse("#0C0F16")),
+            Height = 368,
+            Background = new SolidColorBrush(Color.Parse("#0B0C10")),
             Child = new Grid { Children = { bgImg, leftScrim, bottomScrim, fgGrid } }
         };
     }
@@ -657,13 +655,15 @@ public sealed class HomeView : UserControl
         foreach (var r in combined)
         {
             if (r.Items.Count == 0) continue;
-            var ctrl = UiFactory.BuildCarousel(
-                r.Title,
-                r.Items,
-                s,
-                _images,
-                _onOpenDetail,
-                r.HasMore ? () => _onOpenRowMore(r) : null);
+            var ctrl = r.Id == "continue" && _continueItems.Count > 0
+                ? UiFactory.BuildWideCarousel(r.Title, _continueItems, s, _images, _onOpenDetail)
+                : UiFactory.BuildCarousel(
+                    r.Title,
+                    r.Items,
+                    s,
+                    _images,
+                    _onOpenDetail,
+                    r.HasMore ? () => _onOpenRowMore(r) : null);
             _rowsPanel.Children.Add(ctrl);
         }
     }
@@ -756,7 +756,7 @@ public sealed class CatalogFilterView : UserControl
             }
         };
 
-        Content = new ScrollViewer { Content = root };
+        Content = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root };
 
         if (initialRow is not null)
         {
@@ -883,13 +883,13 @@ public sealed class SearchView : UserControl
             {
                 new TextBlock { Text = Prism.Core.I18n.L10n.Current.NavSearch, FontSize = 24, FontWeight = FontWeight.Bold },
                 topRow,
-                new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _historyPanel },
+                new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = _historyPanel },
                 _statusTxt,
                 _resultsGrid
             }
         };
 
-        Content = new ScrollViewer { Content = root };
+        Content = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root };
         _ = LoadHistoryAsync();
         if (!string.IsNullOrWhiteSpace(initialQuery))
         {
